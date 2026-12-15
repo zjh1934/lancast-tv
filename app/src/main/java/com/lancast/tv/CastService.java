@@ -61,7 +61,12 @@ public class CastService extends Service {
         });
         control.start();
         video = new VideoServer(new VideoServer.Callback() {
-            @Override public void onConnected() { state = "正在投屏"; pushUi(); }
+            @Override public void onConnected() {
+                if (!decoder.isRunning() && surface != null)
+                    decoder.start(surface, vw, vh, audioWanted);
+                state = "正在投屏";
+                pushUi();
+            }
             @Override public void onFrame(Protocol.Frame f) { decoder.feed(f); }
             @Override public void onGone() {
                 decoder.stop();
