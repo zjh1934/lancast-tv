@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
+import android.view.View;
 import android.view.SurfaceView;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
@@ -21,6 +22,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private ListView recentList;
     private ArrayAdapter<String> adapter;
     private List<String[]> recents = new ArrayList<>();
+    private View infoCard;
+    private long lastBackMs;
+    private final Runnable hideCard = () -> infoCard.setVisibility(View.GONE);
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -33,6 +37,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         tvIp = findViewById(R.id.tv_ip);
         tvCode = findViewById(R.id.tv_code);
         recentList = findViewById(R.id.recent);
+        infoCard = findViewById(R.id.info_card);
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
         recentList.setAdapter(adapter);
         recentList.setOnItemClickListener((p, v, pos, id) -> {
@@ -80,6 +85,22 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         tvState.setText(state);
         tvLabel.setText(label == null || label.isEmpty() ? "等待手机投屏" : "正在投屏：" + label);
         refreshRecent();
+        infoCard.removeCallbacks(hideCard);
+        if ("正在投屏".equals(state)) {
+            // 画面起来后信息卡自动淡出，别挡住电视上正在播的内容
+            infoCard.setVisibility(View.VISIBLE);
+            infoCard.postDelayed(hideCard, 3500);
+        } else {
+            // 待机时 IP / 配对码一直显示，方便手机端手动填
+            infoCard.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void showInfoCard() {
+        infoCard.setVisibility(View.VISIBLE);
+        infoCard.removeCallbacks(hideCard);
+        if ("正在投屏".equals(tvState.getText().toString()))
+            infoCard.postDelayed(hideCard, 3500);
     }
 
     @Override public void surfaceCreated(SurfaceHolder h) {
@@ -93,21 +114,48 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     }
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
+        showInfoCard();
         if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO) {
-            if (recentList.getVisibility() == android.view.View.VISIBLE) hideRecent();
+            if (recentList.getVisibility() == View.VISIBLE) hideRecent();
             else {
                 refreshRecent();
                 if (recents.isEmpty()) return true;
-                recentList.setVisibility(android.view.View.VISIBLE);
+                recentList.setVisibility(View.VISIBLE);
                 recentList.requestFocus();
                 recentList.setSelection(0);
             }
             return true;
         }
+        if (recentList.getVisibility() == View.VISIBLE) {
+            if (code == KeyEvent.KEYCODE_BACK) { hideRecent(); return true; }
+            return super.onKeyDown(code, e); // 方向/确认交给列表自己处理
+        }
+        CastService s = CastService.get();
         if (code == KeyEvent.KEYCODE_BACK) {
-            if (recentList.getVisibility() == android.view.View.VISIBLE) { hideRecent(); return true; }
-            CastService s = CastService.get();
-            if (s != null && s.requestStop()) return true;
+            long now = System.currentTimeMillis();
+            if (now - lastBackMs < 2500) {
+                lastBackMs = 0;
+                if (s != null && s.requestStop()) return true;
+            } else {
+                lastBackMs = now;
+                if (s != null && s.requestKey(KeyEvent.KEYCODE_BACK)) return true;
+            }
+            return true;
+        }
+        // 方向键 / 确认 / 媒体键 / 音量键 → 手机后台屏（input -d N），不作用在电视本地
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+                if (s != null && s.requestKey(code)) return true;
         }
         return super.onKeyDown(code, e);
     }

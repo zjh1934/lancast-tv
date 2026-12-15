@@ -183,6 +183,13 @@ public class CastService extends Service {
         } catch (Exception e) { return false; }
     }
 
+    /** 电视遥控器 -> 手机后台屏的定向按键（input -d N） */
+    public boolean requestKey(int key) {
+        try {
+            return control.send(new JSONObject().put("cmd", "request_key").put("key", key).toString());
+        } catch (Exception e) { return false; }
+    }
+
     public boolean requestStop() { return control.send("{\"cmd\":\"request_stop\"}"); }
 
     @Override public int onStartCommand(Intent i, int flags, int startId) { return START_STICKY; }
