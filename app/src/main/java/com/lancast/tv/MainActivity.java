@@ -1,0 +1,114 @@
+package com.lancast.tv;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class MainActivity extends Activity implements SurfaceHolder.Callback, CastService.Listener {
+    private SurfaceView surfaceView;
+    private TextView tvState, tvLabel, tvIp, tvCode;
+    private ListView recentList;
+    private ArrayAdapter<String> adapter;
+    private List<String[]> recents = new ArrayList<>();
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setContentView(R.layout.activity_main);
+        surfaceView = findViewById(R.id.surface);
+        surfaceView.getHolder().addCallback(this);
+        tvState = findViewById(R.id.tv_state);
+        tvLabel = findViewById(R.id.tv_label);
+        tvIp = findViewById(R.id.tv_ip);
+        tvCode = findViewById(R.id.tv_code);
+        recentList = findViewById(R.id.recent);
+        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
+        recentList.setAdapter(adapter);
+        recentList.setOnItemClickListener((p, v, pos, id) -> {
+            if (pos < recents.size()) {
+                String[] item = recents.get(pos);
+                CastService s = CastService.get();
+                if (s != null) s.requestSwitch(item[0], item[1]);
+                hideRecent();
+            }
+        });
+        Intent i = new Intent(this, CastService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        refreshNetwork();
+    }
+
+    private void refreshNetwork() {
+        tvIp.setText("电视 IP：" + Config.localIp(this));
+        tvCode.setText("配对码：" + Config.pairCode(this));
+        tvIp.postDelayed(this::refreshNetwork, 5000);
+    }
+
+    private void refreshRecent() {
+        recents = Config.recent(this);
+        ArrayList<String> names = new ArrayList<>();
+        for (String[] s : recents) names.add("切换到 · " + s[1]);
+        adapter.clear();
+        adapter.addAll(names);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void hideRecent() {
+        recentList.setVisibility(android.view.View.GONE);
+        surfaceView.requestFocus();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        CastService.setListener(this);
+        refreshRecent();
+    }
+
+    @Override protected void onPause() { super.onPause(); CastService.setListener(null); }
+
+    @Override public void onState(String state, String label) {
+        tvState.setText(state);
+        tvLabel.setText(label == null || label.isEmpty() ? "等待手机投屏" : "正在投屏：" + label);
+        refreshRecent();
+    }
+
+    @Override public void surfaceCreated(SurfaceHolder h) {
+        CastService s = CastService.get();
+        if (s != null) s.setSurface(h.getSurface());
+    }
+    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {}
+    @Override public void surfaceDestroyed(SurfaceHolder h) {
+        CastService s = CastService.get();
+        if (s != null) s.setSurface(null);
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_INFO) {
+            if (recentList.getVisibility() == android.view.View.VISIBLE) hideRecent();
+            else {
+                refreshRecent();
+                if (recents.isEmpty()) return true;
+                recentList.setVisibility(android.view.View.VISIBLE);
+                recentList.requestFocus();
+                recentList.setSelection(0);
+            }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_BACK) {
+            if (recentList.getVisibility() == android.view.View.VISIBLE) { hideRecent(); return true; }
+            CastService s = CastService.get();
+            if (s != null && s.requestStop()) return true;
+        }
+        return super.onKeyDown(code, e);
+    }
+}
