@@ -54,8 +54,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     }
 
     private void refreshNetwork() {
-        tvIp.setText("电视 IP：" + Config.localIp(this));
-        tvCode.setText("配对码：" + Config.pairCode(this));
+        tvIp.setText(Config.localIp(this));
+        tvCode.setText(Config.pairCode(this));
         tvIp.postDelayed(this::refreshNetwork, 5000);
     }
 
