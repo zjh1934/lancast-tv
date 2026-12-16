@@ -61,8 +61,8 @@ public final class TvUi {
     }
 
     private static void fitWidth(View card, View col, float scale) {
-        int avail = col.getWidth() - col.getPaddingLeft() - col.getPaddingRight();
-        if (avail <= 0) avail = (card.getWidth() - card.getPaddingLeft()
+        int a = col.getWidth() - col.getPaddingLeft() - col.getPaddingRight();
+        final int avail = a > 0 ? a : (card.getWidth() - card.getPaddingLeft()
                 - card.getPaddingRight()) / 2;
         walk(col, tv -> fitOne(tv, scale, avail));
     }
