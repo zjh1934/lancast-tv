@@ -31,8 +31,50 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
-          cp app/build/outputs/apk/release/app-release.apk lancast-tv.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk
+
+      - name: 兼容性重签（v1+v2+v3，覆盖老电视）
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          echo "apksigner: $APKSIGNER"
+          # AGP 8.x 的默认签名方案随 minSdk / AGP 版本变化，minSdk 低的老盒子
+          # 必须有 v1(JAR) 签名，Android 11+ 又必须有 v2+；这里用官方 apksigner
+          # 显式三签，不猜 Gradle 默认行为。
+          "$APKSIGNER" sign \
+            --ks signing/lancast.jks \
+            --ks-pass pass:lancast2026 \
+            --key-pass pass:lancast2026 \
+            --ks-key-alias lancast \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --min-sdk-version 21 \
+            --out lancast-tv.apk \
+            app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 lancast-tv.apk | tee verify.txt
+          grep -E "v1 scheme.*true" verify.txt
+          grep -E "v2 scheme.*true" verify.txt
           ls -lh lancast-tv.apk
+
+      - name: 生成兼容性报告（可核对 minSdk / 特性 / 签名 / 校验和）
+        run: |
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
+          {
+            echo "幻屏电视端 · 兼容性报告"
+            echo "commit=$GITHUB_SHA"
+            echo "minSdk=21 targetSdk=35 versionCode=2 versionName=1.1"
+            echo
+            echo "--- apksigner verify ---"
+            cat verify.txt
+            echo
+            echo "--- aapt2 dump badging（关键行） ---"
+            "$AAPT2" dump badging lancast-tv.apk 2>/dev/null \
+              | grep -E "^package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|launchable-activity|leanback|application-label" || true
+            echo
+            echo "--- SHA-256 ---"
+            sha256sum lancast-tv.apk
+          } > compat-report.txt
+          cat compat-report.txt
 
       - name: 失败日志回传
         if: failure()
@@ -47,6 +89,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "最新构建 · 幻屏电视端" --notes "每次 CI 自动覆盖同名文件，下载直链永久不变；包名与签名固定，可直接覆盖安装。"
+          # 报告写进 Release 说明，不做成资产：订阅 App 只应看到 1 个 .apk 资产
+          gh release edit latest --notes-file compat-report.txt || true
           gh release upload latest lancast-tv.apk --clobber
 
       - name: 发布版本订阅源（每次构建一个新 Release）
@@ -59,11 +103,15 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "幻屏电视端 · 构建 #${GITHUB_RUN_NUMBER}" \
-              --notes "提交 ${GITHUB_SHA:0:12}；包名与签名固定，可直接覆盖安装。固定直链：https://github.com/zjh1934/lancast-tv/releases/download/latest/lancast-tv.apk"
+              --notes-file compat-report.txt
+          else
+            gh release edit "$TAG" --notes-file compat-report.txt || true
           fi
           gh release upload "$TAG" lancast-tv.apk --clobber
 
       - uses: actions/upload-artifact@v4
         with:
           name: lancast-tv
-          path: lancast-tv.apk
+          path: |
+            lancast-tv.apk
+            compat-report.txt

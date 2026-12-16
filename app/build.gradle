@@ -18,10 +18,14 @@ android {
 
     defaultConfig {
         applicationId 'com.lancast.tv'
-        minSdk 23
+        // Android TV 平台本身从 API 21 起；老盒子常见 Android 5.x/6.x。
+        // minSdk 23 会让 Android 5.x 盒子直接 INSTALL_FAILED_OLDER_SDK。
+        // 代码已审计：AudioAttributes / MediaCodec / NsdManager / Notification.Builder
+        // 均 API 21 可用；26/29/34 的 API 全部有 Build.VERSION.SDK_INT 分支保护。
+        minSdk 21
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
 
     buildTypes {

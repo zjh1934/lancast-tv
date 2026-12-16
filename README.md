@@ -15,7 +15,9 @@
 |---|---|
 | applicationId | `com.lancast.tv` |
 | 签名 | 仓库内 `signing/lancast.jks`（debug / release 共用同一把） |
-| versionCode | 1 |
+| versionCode | 2 |
+| versionName | 1.1 |
+| minSdk / targetSdk | 21（Android 5.0）/ 35 |
 
 包名和签名都写死在 `app/build.gradle`，CI 不生成随机 debug keystore，所以以后每次更新都是**直接覆盖安装**，不会「应用未安装 / 签名冲突 / 反复重装」。
 
@@ -37,11 +39,36 @@
 | 47832 | TCP，一行一个 JSON | 控制通道 |
 | 47833 | TCP，`[4字节长度][1字节类型][负载]` | H.264 / AAC 码流 |
 
+## 老电视 / 盒子的兼容性（1.1 起）
+
+针对"装不上"做的三件事，参考 Android Developers「处理 TV 硬件」「应用签名」「uses-feature」及 GitHub 上 my-tv / NMTV / Home Assistant Android 等 TV 项目的实际配置：
+
+- **minSdk 23 → 21**：Android TV 平台本身从 API 21 起，很多老盒子停在 Android 5.x，原值会直接报 `INSTALL_FAILED_OLDER_SDK`。代码已审计：`AudioAttributes` / `MediaCodec` / `NsdManager` / `Notification.Builder` 均 API 21 可用；26 / 29 / 34 的 API 全部有 `Build.VERSION.SDK_INT` 分支保护
+- **显式 v1+v2+v3 三签**：Android 7 以下只认 v1(JAR) 签名，Android 11+ 又必须有 v2+；AGP 8.x 的默认方案随 `minSdk`/版本变化，CI 改用官方 `apksigner` 显式三签（`--min-sdk-version 21`），并硬性校验 v1/v2 都通过才发版
+- **补全 `uses-feature required=false`**：除 `touchscreen` 外补上 `faketouch` / `telephony` / `camera` / `nfc` / `location.gps` / `microphone` / `sensor` / `screen.portrait` / `wifi`。部分权限会隐含硬件要求，不显式声明非必需，安装器会判定"与设备不兼容"
+
+CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特性/签名 + SHA-256），写进 Release 说明并作为 Actions artifact，**不做成 Release 资产**，避免订阅 App 自动下载时误取非 APK 文件。
+
+## 还是装不上？按提示对号入座
+
+| 电视提示 / adb 错误 | 原因与处理 |
+|---|---|
+| `INSTALL_FAILED_OLDER_SDK` / "此应用与设备不兼容" | 系统低于 Android 5.0；1.1 已降到 minSdk 21 |
+| `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
+| `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.1 的 versionCode 已升到 2 |
+| `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
+| `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
+| 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |
+
+用 `adb connect 盒子IP` 后 `adb install -r lancast-tv.apk` 能看到上面这些精确错误码，比电视上的笼统提示好排查。
+
 ## CI
 
-`.github/workflows/build.yml`：`assembleRelease` → 拷贝成 `lancast-tv.apk` → `gh release upload latest ... --clobber`。
+`.github/workflows/build.yml`：`assembleRelease` → `apksigner` 三签 → `apksigner verify` 硬性校验 → 生成兼容性报告 → `gh release upload latest ... --clobber` + 发 `build-<run>` Release 供订阅 App 推新。
 在仓库 Actions 页点「Run workflow」即可手动重跑。
 
 ## 许可
 
-MIT。代码里的协议与思路参考了 scrcpy 的虚拟显示设计、AOSP 媒体投影文档及若干 MediaProjection+MediaCodec 局域网投屏开源示例，均为全新实现。
+MIT。核心实现对齐成熟开源项目（scrcpy 虚拟显示 / 分帧、Shizuku-API、AndroidScreenCaster 等），第三方声明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
