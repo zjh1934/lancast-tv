@@ -69,7 +69,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.1 的 versionCode 已升到 2 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.2 的 versionCode 已升到 3 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |
