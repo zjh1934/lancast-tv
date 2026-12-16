@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:lancast,2026:feed/tv</id>
+  <title>幻屏电视端 · 构建更新</title>
+  <updated>2026-12-16T04:58:49Z</updated>
+  <subtitle>每次 CI 构建完成追加一条；APK 直链固定，覆盖安装即可</subtitle>
+  <link rel="self" type="application/atom+xml" href="https://raw.githubusercontent.com/zjh1934/lancast-tv/main/feed.xml" />
+  <entry>
+    <id>tag:lancast,2026:build/tv/1/6c5b25a7ff94</id>
+    <title>幻屏电视端 · 新构建 #1</title>
+    <updated>2026-12-16T04:58:49Z</updated>
+    <published>2026-12-16T04:58:49Z</published>
+    <link href="https://github.com/zjh1934/lancast-tv/releases/download/latest/lancast-tv.apk" rel="alternate" type="application/vnd.android.package-archive" />
+    <author>
+      <name>幻屏 CI</name>
+    </author>
+    <summary>构建 #1 完成 · 空间利用重做：电视端全屏大版面待机面板 · 6c5b25a7ff94 · 下载直链不变，直接覆盖安装</summary>
+  </entry>
+</feed>
