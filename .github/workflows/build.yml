@@ -69,7 +69,11 @@ jobs:
             echo
             echo "--- aapt2 dump badging（关键行） ---"
             "$AAPT2" dump badging lancast-tv.apk 2>/dev/null \
-              | grep -E "^package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|launchable-activity|leanback|application-label" || true
+              | grep -E "^package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature|launchable-activity|application-label" || true
+            echo
+            echo "--- uses-sdk（minSdk 实测） ---"
+            "$AAPT2" dump xmltree --file AndroidManifest.xml lancast-tv.apk 2>/dev/null \
+              | grep -A4 -E "E: uses-sdk|minSdkVersion|targetSdkVersion" || true
             echo
             echo "--- SHA-256 ---"
             sha256sum lancast-tv.apk
