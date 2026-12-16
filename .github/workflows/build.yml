@@ -62,7 +62,8 @@ jobs:
           {
             echo "幻屏电视端 · 兼容性报告"
             echo "commit=$GITHUB_SHA"
-            echo "minSdk=21 targetSdk=35 versionCode=2 versionName=1.1"
+            echo "minSdk=21 targetSdk=35 versionCode=3 versionName=1.2"
+            echo "待机面板=TvUi 运行时自适应：MDPI 960x540 逻辑基准 + 5% overscan 安全区 + TextPaint 二分单行适配"
             echo
             echo "--- apksigner verify ---"
             cat verify.txt

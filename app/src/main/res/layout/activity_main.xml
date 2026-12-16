@@ -26,6 +26,7 @@
 
         <!-- 左半屏：品牌 + 状态 -->
         <LinearLayout
+            android:id="@+id/col_left"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -36,6 +37,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="幻屏 · 电视端"
+                android:tag="30"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#38BDF8"
                 android:textSize="52sp"
                 android:textStyle="bold" />
@@ -46,6 +50,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="36dp"
                 android:text="待连接"
+                android:tag="27"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#F1F5F9"
                 android:textSize="44sp"
                 android:textStyle="bold" />
@@ -56,6 +63,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:text="等待手机投屏"
+                android:tag="17"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#7DD3FC"
                 android:textSize="30sp" />
 
@@ -70,6 +80,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="遥控器【菜单】键：切换投屏应用"
+                android:tag="12"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#94A3B8"
                 android:textSize="22sp" />
 
@@ -78,12 +91,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="方向键 / 媒体键可操作后台屏"
+                android:tag="11"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#64748B"
                 android:textSize="20sp" />
         </LinearLayout>
 
         <!-- 右半屏：手机端要填的两项，超大字，远距离可看清 -->
         <LinearLayout
+            android:id="@+id/col_right"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -99,6 +116,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="电视 IP"
+                android:tag="15"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#38BDF8"
                 android:textSize="26sp" />
 
@@ -107,6 +127,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:tag="26"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#F1F5F9"
                 android:textSize="36sp" />
 
@@ -121,6 +144,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="配对码"
+                android:tag="15"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#38BDF8"
                 android:textSize="26sp" />
 
@@ -129,6 +155,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:tag="44"
+                android:maxLines="1"
+                android:includeFontPadding="false"
                 android:textColor="#FBBF24"
                 android:textSize="64sp"
                 android:textStyle="bold" />

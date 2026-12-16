@@ -15,8 +15,8 @@
 |---|---|
 | applicationId | `com.lancast.tv` |
 | 签名 | 仓库内 `signing/lancast.jks`（debug / release 共用同一把） |
-| versionCode | 2 |
-| versionName | 1.1 |
+| versionCode | 3 |
+| versionName | 1.2 |
 | minSdk / targetSdk | 21（Android 5.0）/ 35 |
 
 包名和签名都写死在 `app/build.gradle`，CI 不生成随机 debug keystore，所以以后每次更新都是**直接覆盖安装**，不会「应用未安装 / 签名冲突 / 反复重装」。
@@ -46,6 +46,18 @@
 - **minSdk 23 → 21**：Android TV 平台本身从 API 21 起，很多老盒子停在 Android 5.x，原值会直接报 `INSTALL_FAILED_OLDER_SDK`。代码已审计：`AudioAttributes` / `MediaCodec` / `NsdManager` / `Notification.Builder` 均 API 21 可用；26 / 29 / 34 的 API 全部有 `Build.VERSION.SDK_INT` 分支保护
 - **显式 v1+v2+v3 三签**：Android 7 以下只认 v1(JAR) 签名，Android 11+ 又必须有 v2+；AGP 8.x 的默认方案随 `minSdk`/版本变化，CI 改用官方 `apksigner` 显式三签（`--min-sdk-version 21`），并硬性校验 v1/v2 都通过才发版
 - **补全 `uses-feature required=false`**：除 `touchscreen` 外补上 `faketouch` / `telephony` / `camera` / `nfc` / `location.gps` / `microphone` / `sensor` / `screen.portrait` / `wifi`。部分权限会隐含硬件要求，不显式声明非必需，安装器会判定"与设备不兼容"
+
+## 待机面板不再裁字（1.2 起）
+
+1.1 真机截图暴露：标题被右半屏卡片切断、IP 下面孤零零一个数字、配对码只剩一位、"配对码"标签被挤到卡片底部变形——**6 位配对码看不全就等于没法在手机端手动配对**。根因是固定 `dp`/`sp` 遇上盒子的 density 与分辨率不自洽：dp/sp 按错误的 density 放大，LinearLayout 高度不够就把后面的子视图压缩、裁切。
+
+1.2 按官方 TV 布局规范重做（`TvUi.java`，纯 framework 零依赖）：
+
+- 以 **MDPI 960×540 为逻辑基准**（1px=1dp），把屏幕像素等比映射出 `scale`，**完全不读 `density`**，绕开密度假象
+- 内容落在 **5% 过扫安全区**（左右 48dp、上下 27dp），背景仍铺满全屏
+- 字号按"逻辑 px × scale"设置，再用 `TextPaint.measureText` **二分搜索**保证每个 TextView 单行放得下；最后按列可用高度整体等比收缩一次
+- 所有文本 `maxLines="1"` + `includeFontPadding="false"`，从根上杜绝折行出单个字符、标签错位
+- 布局完成后、窗口获得焦点、网络文本变化、卡片重新显示时都会重算
 
 CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特性/签名 + SHA-256），写进 Release 说明并作为 Actions artifact，**不做成 Release 资产**，避免订阅 App 自动下载时误取非 APK 文件。
 

@@ -22,7 +22,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private ListView recentList;
     private ArrayAdapter<String> adapter;
     private List<String[]> recents = new ArrayList<>();
-    private View infoCard;
+    private View infoCard, colLeft, colRight;
+    private String lastIp, lastCode;
     private long lastBackMs;
     private final Runnable hideCard = () -> infoCard.setVisibility(View.GONE);
 
@@ -38,6 +39,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         tvCode = findViewById(R.id.tv_code);
         recentList = findViewById(R.id.recent);
         infoCard = findViewById(R.id.info_card);
+        colLeft = findViewById(R.id.col_left);
+        colRight = findViewById(R.id.col_right);
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
         recentList.setAdapter(adapter);
         recentList.setOnItemClickListener((p, v, pos, id) -> {
@@ -51,11 +54,28 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         Intent i = new Intent(this, CastService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         refreshNetwork();
+        infoCard.post(this::fitUi);
+    }
+
+    /** 运行时按 960×540 逻辑基准适配，避免 density 不自洽时大字折行/裁切。 */
+    private void fitUi() {
+        TvUi.fit(this, infoCard, colLeft, colRight);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) infoCard.post(this::fitUi);
     }
 
     private void refreshNetwork() {
-        tvIp.setText(Config.localIp(this));
-        tvCode.setText(Config.pairCode(this));
+        String ip = Config.localIp(this), code = Config.pairCode(this);
+        boolean changed = !ip.equals(lastIp) || !code.equals(lastCode);
+        if (changed) {
+            lastIp = ip; lastCode = code;
+            tvIp.setText(ip);
+            tvCode.setText(code);
+            infoCard.post(this::fitUi);
+        }
         tvIp.postDelayed(this::refreshNetwork, 5000);
     }
 
@@ -98,6 +118,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
 
     private void showInfoCard() {
         infoCard.setVisibility(View.VISIBLE);
+        infoCard.post(this::fitUi);
         infoCard.removeCallbacks(hideCard);
         if ("正在投屏".equals(tvState.getText().toString()))
             infoCard.postDelayed(hideCard, 3500);
