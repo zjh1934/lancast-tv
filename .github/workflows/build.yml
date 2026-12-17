@@ -72,7 +72,7 @@ jobs:
           {
             echo "幻屏电视端 · 兼容性报告"
             echo "commit=$GITHUB_SHA"
-            echo "minSdk=21 targetSdk=35 versionCode=10 versionName=1.9"
+            echo "minSdk=21 targetSdk=35 versionCode=11 versionName=2.0"
             echo "待机面板=TvUi 运行时自适应：MDPI 960x540 逻辑基准 + 5% overscan 安全区 + TextPaint 二分单行适配"
             echo "本机IP=NetworkInterface 全枚举 + 放宽 site-local 限制 + WiFi 兜底零值不再返回"
             echo "遥控器=dispatchKeyEvent 统一拦截 + info_card 焦点 + 菜单诊断面板与按键反馈"

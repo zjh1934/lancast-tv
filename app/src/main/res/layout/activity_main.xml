@@ -39,7 +39,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="幻屏 · 电视端"
+                android:text="后台投屏"
                 android:tag="30"
                 android:maxLines="1"
                 android:includeFontPadding="false"
@@ -82,7 +82,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="遥控器【菜单】键：切换投屏应用"
+                android:text="电视端已就绪，请在手机 App 里选择本电视"
                 android:tag="12"
                 android:maxLines="1"
                 android:includeFontPadding="false"
@@ -131,7 +131,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="电视 IP"
+                android:text="本机地址"
                 android:tag="15"
                 android:maxLines="1"
                 android:includeFontPadding="false"
