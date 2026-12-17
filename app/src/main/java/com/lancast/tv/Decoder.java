@@ -112,7 +112,7 @@ public class Decoder {
                 return;
             }
             ByteBuffer b = c.getInputBuffer(idx);
-            if (b == null) { c.releaseInputBuffer(idx); return; }
+            if (b == null) return;
             b.clear();
             int n = Math.min(len, b.capacity());
             b.put(d, 0, n);
