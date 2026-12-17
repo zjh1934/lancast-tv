@@ -22,7 +22,7 @@ class ControlServer {
     private volatile boolean on;
     private ServerSocket server;
     private Socket phone;
-    private PrintWriter writer;
+    private volatile PrintWriter writer;
     private Thread acceptThread;
 
     ControlServer(Callback cb) { this.cb = cb; }
@@ -76,6 +76,8 @@ class ControlServer {
         phone = null; writer = null;
         if (s != null) try { s.close(); } catch (Exception ignored) {}
     }
+
+    boolean isConnected() { return writer != null; }
 
     synchronized boolean send(String json) {
         PrintWriter w = writer;

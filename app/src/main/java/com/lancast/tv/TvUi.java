@@ -6,6 +6,8 @@ import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 /**
@@ -35,11 +37,18 @@ public final class TvUi {
 
     private TvUi() {}
 
-    /** 在布局完成后调用（如 card.post(...) / onWindowFocusChanged）。 */
-    public static void fit(Activity a, View card, View leftCol, View rightCol) {
+    /** 当前屏幕相对 960×540 逻辑基准的倍率，供列表项等运行时文本复用。 */
+    public static float scaleOf(Activity a) {
         DisplayMetrics dm = new DisplayMetrics();
         a.getWindowManager().getDefaultDisplay().getMetrics(dm);
-        float scale = Math.min(dm.widthPixels / BASE_W, dm.heightPixels / BASE_H);
+        return Math.min(dm.widthPixels / BASE_W, dm.heightPixels / BASE_H);
+    }
+
+    public static int toPx(float logical, float scale) { return px(logical, scale); }
+
+    /** 在布局完成后调用（如 card.post(...) / onWindowFocusChanged）。 */
+    public static void fit(Activity a, View card, View leftCol, View rightCol, ListView recent) {
+        float scale = scaleOf(a);
         if (scale <= 0 || card.getWidth() <= 0) return;
 
         int offX = Math.round((dm.widthPixels - BASE_W * scale) / 2f);
@@ -58,6 +67,21 @@ public final class TvUi {
         // 第二遍：按列可用高度整体收缩，保证标签不被挤到错位/压扁
         fitHeight(card, leftCol, scale);
         fitHeight(card, rightCol, scale);
+
+        // 诊断/最近投屏列表同样按逻辑基准缩放，别让固定 420dp 在密度不自洽的盒子上失控
+        if (recent != null) {
+            ViewGroup.LayoutParams lp = recent.getLayoutParams();
+            if (lp instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) lp;
+                fl.width = px(420, scale);
+                int m = px(16, scale);
+                fl.setMargins(m, m, m, m);
+                recent.setLayoutParams(fl);
+            }
+            int p = px(12, scale);
+            recent.setPadding(p, p, p, p);
+            recent.setDividerHeight(Math.max(1, px(1, scale)));
+        }
     }
 
     private static void fitWidth(View card, View col, float scale) {

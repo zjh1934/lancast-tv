@@ -21,4 +21,17 @@
 
 对应实现：`app/src/main/java/com/lancast/tv/TvUi.java`（纯 framework，零依赖）。
 
+**本机 IP 探测与遥控器按键（1.3 起）**
+
+| 来源 | 借鉴点 |
+|---|---|
+| 腾讯云「Android端获取设备IP地址代码」 | 用 `NetworkInterface.getNetworkInterfaces()` 枚举全部网卡，只排除 loopback / anyLocal / IPv6，不用 `isSiteLocalAddress()` 限死私有网段 |
+| Stack Overflow「通过以太网电缆连接时获取 Android 设备 IPv4 地址」「How to get the real IP address on Android application?」 | 电视盒子走以太网时 `WifiManager.getDhcpInfo()` 为 0；必须枚举网卡而非只问 WiFi |
+| Android Developers「Android TV 上的方向键导航」（Media3） | 遥控器方向键作为 KeyEvent 到达 `dispatchKeyEvent`，需显式请求焦点 |
+| 腾讯云「Android KeyEvent 点击事件分发处理流程」、51CTO「Android TV 中按键事件和焦点处理总结」 | 事件先经 `Activity.dispatchKeyEvent` → View 树 → 焦点 View 的 `onKeyListener`/`onKeyDown` → 最后才到 `Activity.onKeyDown`，故统一在前置入口拦截 |
+| 程式碼之家「Android 屏蔽 Menu 鍵失效？改用 dispatchKeyEvent 統一攔截」 | Android 4.4+ `PhoneWindow` 可能先消费 `KEYCODE_MENU`，`onKeyDown` 拦不住 |
+| CSDN「Android TV应用如何适配谷歌认证的遥控器按键事件？」 | Activity 启动后无任何 View 获得焦点，会导致首次方向键无响应 |
+
+对应实现：`Config.localIps()` / `Config.networkInfo()`、`MainActivity.dispatchKeyEvent()`。
+
 电视端保持零第三方运行时依赖（老电视性能考虑），仅复用上述项目的协议、分层与布局设计。

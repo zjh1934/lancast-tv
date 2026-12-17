@@ -190,6 +190,9 @@ public class CastService extends Service {
         } catch (Exception e) { return false; }
     }
 
+    /** 遥控器在待机态也要知道"手机连没连上"，否则按键静默无反馈。 */
+    public boolean hasPhone() { return control != null && control.isConnected(); }
+
     public boolean requestStop() { return control.send("{\"cmd\":\"request_stop\"}"); }
 
     @Override public int onStartCommand(Intent i, int flags, int startId) { return START_STICKY; }

@@ -15,8 +15,8 @@
 |---|---|
 | applicationId | `com.lancast.tv` |
 | 签名 | 仓库内 `signing/lancast.jks`（debug / release 共用同一把） |
-| versionCode | 3 |
-| versionName | 1.2 |
+| versionCode | 4 |
+| versionName | 1.3 |
 | minSdk / targetSdk | 21（Android 5.0）/ 35 |
 
 包名和签名都写死在 `app/build.gradle`，CI 不生成随机 debug keystore，所以以后每次更新都是**直接覆盖安装**，不会「应用未安装 / 签名冲突 / 反复重装」。
@@ -61,6 +61,28 @@
 
 CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特性/签名 + SHA-256），写进 Release 说明并作为 Actions artifact，**不做成 Release 资产**，避免订阅 App 自动下载时误取非 APK 文件。
 
+## IP 显示不出来 / 遥控器没反应（1.3 起）
+
+1.2 真机反馈：`电视 IP` 显示 `0.0.0.0`（截图里配对码 547225 正常，只有 IP 拿不到），且遥控器怎么按都没反应。
+
+**IP**：旧实现用 `InetAddress.isSiteLocalAddress()` 筛地址，只认 10/8、172.16/12、192.168/16；盒子若用运营商/广电定制网段、CGNAT 或以太网非私有地址就一个都匹配不上，随后回退到 `WifiManager.getDhcpInfo().ipAddress`，以太网盒子该项为 0 时**直接 return "0.0.0.0"**。1.3 改为枚举全部网卡、只排除回环/通配/169.254 链路本地，按网卡名（wlan/eth/en）与是否私有地址排序去重，WiFi 兜底只在值非 0 时加入；`0.0.0.0` 只在真的一个 IPv4 都没有时才出现。UDP 广播宣告的也是同一个首选 IP，所以这个修复同时让手机端自动发现拿到有效地址。
+
+**遥控器**：旧实现只在 `Activity.onKeyDown()` 里处理，而事件链是 `dispatchKeyEvent` → View 树 → 焦点 View → `Activity.onKeyDown`（最后一环），`KEYCODE_MENU` 还可能被 `PhoneWindow` 先消费；加上 `SurfaceView` 与 `info_card` 都没声明焦点，Activity 启动后可能没有任何 View 持有焦点。更要命的是待机态"没连手机"时，方向键/媒体键本来就只能转发给手机、`requestKey` 返回 false，于是**所有按键都静默无反应**。
+
+1.3 改动：
+- 按键统一在 `dispatchKeyEvent()` 拦截（官方 Media3 TV 文档与 TV 按键分发实践的做法）；`SurfaceView` 声明不抢焦点，`info_card` 声明可获焦点并在 `onCreate` / 窗口聚焦时 `requestFocus()`
+- 待机态**每次按键都有屏幕反馈**（左半屏黄色提示行，5 秒后恢复默认）：`"遥控器正常 · 方向键 ↑ 已收到，等待手机连接"`、`"返回键已收到 · 2.5 秒内再按一次停止投屏"`、连上手机后显示 `"已转发到手机：..."`
+- **【菜单】键一定有用**：有投屏记录时弹出「最近投屏」列表；没有记录时弹出「网络诊断」面板。【Info】键强制开诊断，没连手机时【确认】键也开诊断
+- 诊断面板纯本地可读：首选 IP、其它候选 IP、活动网络、网卡列表、配对码、三个端口、系统版本、手机连接状态、前台服务状态。方向键浏览，返回/菜单收起
+- 面板打开时方向键与确认键交给 `ListView` 自己滚动选中，不在 Activity 层吞掉
+
+| 遥控器按键 | 待机（没连手机） | 连上手机 |
+|---|---|---|
+| 菜单 / Info | 网络诊断 / 最近投屏列表 | 同左 |
+| 确认 | 打开网络诊断 | 转发给手机后台屏 |
+| 方向键 / 媒体键 / 音量 | 屏上显示"已收到，等待手机连接" | 转发给手机后台屏 |
+| 返回 | 首次提示、2.5 秒内再按提示"无需停止" | 首次转发、双击请求停止投屏 |
+
 ## 还是装不上？按提示对号入座
 
 | 电视提示 / adb 错误 | 原因与处理 |
@@ -69,7 +91,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.2 的 versionCode 已升到 3 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.3 的 versionCode 已升到 4 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |
