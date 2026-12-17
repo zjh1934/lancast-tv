@@ -34,6 +34,17 @@
 
 对应实现：`Config.localIps()` / `Config.networkInfo()`、`MainActivity.dispatchKeyEvent()`。
 
+**运行日志与回传（1.7 起）**
+
+| 来源 | 借鉴点 |
+|---|---|
+| scrcpy `Ln.java` | Level 分级、同时写 Android logger 与自建输出 |
+| scrcpy `ControlChannel` / `DeviceMessageWriter` | 控制 socket 双向，设备→客户端消息复用同一连接 |
+| Android Developers「日志信息泄露」 | 详细日志用内部存储自己管理、脱敏，不灌公共 logcat 缓冲区 |
+| Android Developers「Logcat 命令行工具」 | 环形缓冲区思路 → 自建内存环形 + 磁盘轮转 |
+
+实现：`RuntimeLog.java`、`ControlServer.sendLogs()`、`CastService` 的 `get_logs` 分支与 `pushLogsToPhone()`、`MainActivity` 连按两次【信息】键与诊断面板入口。
+
 **控制协议与会话守护（1.5 起）**
 
 | 来源 | 借鉴点 |

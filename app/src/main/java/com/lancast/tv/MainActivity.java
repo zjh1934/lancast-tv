@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback, CastService.Listener {
-    private static final String DEFAULT_HINT = "遥控器【菜单】键：查看网络诊断";
+    private static final String DEFAULT_HINT = "遥控器【菜单】键：查看网络诊断 · 连按两次【信息】键回传日志";
 
     private SurfaceView surfaceView;
     private TextView tvState, tvLabel, tvIp, tvCode, tvHint;
@@ -31,7 +31,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private boolean diagnosticMode;
     private View infoCard, colLeft, colRight;
     private String lastIp, lastCode;
-    private long lastBackMs;
+    private long lastBackMs, lastInfoMs;
     private final Runnable hideCard = () -> infoCard.setVisibility(View.GONE);
     private final Runnable resetHint = () -> {
         tvHint.setText(DEFAULT_HINT);
@@ -40,6 +40,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        RuntimeLog.init(this);
+        RuntimeLog.i("UI", "MainActivity onCreate");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
         surfaceView = findViewById(R.id.surface);
@@ -73,7 +75,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         };
         recentList.setAdapter(adapter);
         recentList.setOnItemClickListener((p, v, pos, id) -> {
-            if (diagnosticMode) return;
+            if (diagnosticMode) {
+                // 诊断面板最后一项 = 一键回传日志
+                String item = adapter.getItem(pos);
+                if (item != null && item.contains("一键回传")) oneKeyLogs();
+                return;
+            }
             if (pos < recents.size()) {
                 String[] item = recents.get(pos);
                 CastService s = CastService.get();
@@ -187,7 +194,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         if (recentList != null && recentList.getVisibility() == View.VISIBLE && isNavKey(code))
             return super.dispatchKeyEvent(e);
         if (!isHandledKey(code)) return super.dispatchKeyEvent(e);
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) handleKey(code);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            RuntimeLog.d("KEY", "遥控器 down code=" + code + " 面板=" + recentList.getVisibility());
+            handleKey(code);
+        }
         return true;
     }
 
@@ -229,7 +239,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
             return;
         }
 
-        if (code == KeyEvent.KEYCODE_INFO) { showDiagnostics(); return; }
+        if (code == KeyEvent.KEYCODE_INFO) {
+            long now = System.currentTimeMillis();
+            if (now - lastInfoMs < 2500) {
+                lastInfoMs = 0;
+                oneKeyLogs(); // 连按两次【信息】= 一键回传，不占用已有按键语义
+            } else {
+                lastInfoMs = now;
+                showDiagnostics();
+            }
+            return;
+        }
         if (code == KeyEvent.KEYCODE_MENU) { togglePanel(); return; }
 
         if (code == KeyEvent.KEYCODE_BACK) {
@@ -278,6 +298,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         CastService s = CastService.get();
         lines.add("手机连接：" + (s != null && s.hasPhone() ? "已连接" : "未连接"));
         lines.add("前台服务：" + (s != null ? "运行中" : "未运行"));
+        lines.add("日志：" + RuntimeLog.lineCount() + " 行 / 本机已落盘");
+        lines.add("▶ 一键回传日志到手机（选中按确认；或连按两次【信息】键）");
         lines.add("【返回】或【菜单】收起面板");
         adapter.clear();
         adapter.addAll(lines);
@@ -287,7 +309,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         recentList.setVisibility(View.VISIBLE);
         recentList.requestFocus();
         recentList.setSelection(0);
-        setHint("网络诊断 · 方向键浏览，返回/菜单收起");
+        setHint("网络诊断 · 方向键浏览，返回/菜单收起；最后一项可回传日志");
+    }
+
+    /** 电视端一键：把详细日志推给手机，屏幕上有明确反馈。 */
+    private void oneKeyLogs() {
+        CastService sv = CastService.get();
+        boolean ok = sv != null && sv.pushLogsToPhone();
+        setHint(ok ? "日志已回传到手机 · 在手机端【设置→日志与诊断】导出"
+                : "回传失败：手机未连接 · 日志已保存在电视本机");
+        RuntimeLog.event("UI", "一键回传触发，结果=" + ok);
     }
 
     private static String keyName(int c) {

@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
+import java.util.List;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
@@ -47,8 +48,10 @@ class ControlServer {
             server.bind(new java.net.InetSocketAddress(Protocol.CONTROL_PORT));
         } catch (Exception e) {
             Log.e(TAG, "控制端口被占用", e);
+            RuntimeLog.e("CTRL", "控制端口 " + Protocol.CONTROL_PORT + " 绑定失败: " + e);
             return;
         }
+        RuntimeLog.i("CTRL", "控制 socket 开始 accept");
         on = true;
         acceptThread = new Thread(() -> {
             while (on) {
@@ -57,22 +60,27 @@ class ControlServer {
                     s.setTcpNoDelay(true);
                     dropPhone();
                     phone = s;
+                    RuntimeLog.i("CTRL", "手机已连接 " + s.getInetAddress());
                     OutputStream os = s.getOutputStream();
                     writer = new PrintWriter(new OutputStreamWriter(os, StandardCharsets.UTF_8), true);
                     InputStream in = s.getInputStream();
                     while (on) {
                         String line = readOne(in);
-                        if (line == null) break;
+                        if (line == null) { RuntimeLog.i("CTRL", "控制流结束"); break; }
                         try {
                             String reply = cb.onCommand(line);
                             if (reply != null) send(reply);
                         } catch (Exception e) {
                             Log.w(TAG, "命令处理异常", e);
+                            RuntimeLog.e("CTRL", "命令处理异常: " + Log.getStackTraceString(e));
                             send("{\"cmd\":\"error\",\"msg\":\"命令处理失败\"}");
                         }
                     }
                 } catch (Exception e) {
-                    if (on) Log.d(TAG, "控制连接断开");
+                    if (on) {
+                        Log.d(TAG, "控制连接断开");
+                        RuntimeLog.w("CTRL", "accept/读循环异常: " + Log.getStackTraceString(e));
+                    }
                 } finally {
                     dropPhone();
                     cb.onPhoneGone();
@@ -97,7 +105,10 @@ class ControlServer {
         int h1 = in.read(), h2 = in.read();
         if (h1 < 0 || h2 < 0) return null;
         int len = (h1 << 8) | h2;
-        if (len > 4096) throw new Exception("控制消息超长 " + len);
+        if (len > 4096) {
+            RuntimeLog.w("CTRL", "控制消息超长 " + len + "，丢弃本条");
+            throw new Exception("控制消息超长 " + len);
+        }
         byte[] data = new byte[len];
         int done = 0;
         while (done < len) {
@@ -105,13 +116,47 @@ class ControlServer {
             if (c < 0) return null;
             done += c;
         }
-        return ControlMessage.toJson((byte) first, data);
+        String json = ControlMessage.toJson((byte) first, data);
+        if (json.startsWith("{\"cmd\":\"error\""))
+            RuntimeLog.w("CTRL", "未知二进制控制消息 type=" + first + " len=" + len);
+        return json;
     }
 
     private void dropPhone() {
         Socket s = phone;
         phone = null; writer = null;
         if (s != null) try { s.close(); } catch (Exception ignored) {}
+    }
+
+    /**
+     * 日志回传：一行一个 JSON，text 里的换行由 JSONObject 转义，天然不粘包；
+     * 与 scrcpy DeviceMessage 在控制 socket 上复用同一条连接的思路一致。
+     * 返回 false 表示中途断开，调用方会在日志里留痕。
+     */
+    synchronized boolean sendLogs(List<String> chunks) {
+        String id = Long.toString(System.currentTimeMillis(), 36)
+                + "-" + Integer.toHexString(chunks.size());
+        int total = chunks.size();
+        for (int i = 0; i < total; i++) {
+            try {
+                org.json.JSONObject j = new org.json.JSONObject()
+                        .put("cmd", "log_chunk").put("id", id)
+                        .put("seq", i).put("total", total).put("text", chunks.get(i));
+                if (!send(j.toString())) {
+                    RuntimeLog.e("LOG", "回传在第 " + i + " 块断开 (id=" + id + ")");
+                    return false;
+                }
+            } catch (Exception e) {
+                RuntimeLog.e("LOG", "构造第 " + i + " 块失败: " + e);
+                return false;
+            }
+        }
+        try {
+            send(new org.json.JSONObject().put("cmd", "log_end")
+                    .put("id", id).put("total", total)
+                    .put("lines", RuntimeLog.lineCount()).toString());
+        } catch (Exception ignored) {}
+        return true;
     }
 
     synchronized boolean send(String json) {

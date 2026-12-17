@@ -93,6 +93,18 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 
 控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
 
+## 1.7：详细运行日志 + 一键回传手机
+
+这版专门方便找 bug，电视端自己就把运行过程记全：
+
+- `RuntimeLog` 落盘到 `<filesDir>/logs/runtime.log`（256 KB 轮转），内存留最近 4000 行；分级、HEADER（机型/系统/协议/版本）、崩溃钩子、配对码掩码
+- 记录：服务装配与端口、IP 候选、控制连接/命令/异常、视频连接与每 200 帧统计、读超时、解码器启动与缓冲重试、watchdog 降级、Surface 变化、遥控器按键、诊断面板、状态迁移
+- **一键回传**：连按两次遥控器【信息】键，或在【菜单】诊断面板里选「一键回传日志到手机」→ 通过控制 socket 分块发 `log_chunk`/`log_end` 给手机，屏幕上有明确反馈；没连手机时提示本机已落盘
+- 手机端【设置 → 日志与诊断 → 拉取电视日志】也会触发同样的回传；老版本电视不支持时，手机端明确提示升级
+- 诊断面板新增「日志：N 行 / 本机已落盘」，一眼确认日志组件在跑
+
+日志不依赖手机、不依赖网络、不用 logcat 权限；盒子重启后由开机自启服务继续记。
+
 ## 1.6：触摸控制消息与构建容错
 
 - 控制消息补齐 `TYPE_INJECT_TOUCH` / `TYPE_INJECT_KEYCODE` 的解码（`toJson`），电视端 `handle` 对 `touch` 只回报状态、不再判"未知命令"；触摸注入实际由手机侧 shell 常驻 Binder 完成（见控制端 README）
@@ -118,7 +130,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.6 的 versionCode 已升到 7 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.7 的 versionCode 已升到 8 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |

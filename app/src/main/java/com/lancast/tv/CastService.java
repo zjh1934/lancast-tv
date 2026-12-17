@@ -42,6 +42,8 @@ public class CastService extends Service {
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
             if ("正在投屏".equals(state) && decoder.idleMs() > 15000) {
+                RuntimeLog.w("WATCHDOG", "15 秒无帧，状态从 正在投屏 降为 等待画面 (idleMs="
+                        + decoder.idleMs() + ")");
                 state = "等待画面";
                 pushUi();
             }
@@ -51,6 +53,8 @@ public class CastService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        RuntimeLog.init(this);
+        RuntimeLog.i("SVC", "前台服务 onCreate，开始装配发现/控制/视频/解码四个模块");
         sInstance = this;
         makeChannel();
         Notification n = buildNotification();
@@ -64,14 +68,17 @@ public class CastService extends Service {
         control = new ControlServer(new ControlServer.Callback() {
             @Override public String onCommand(String line) { return handle(line); }
             @Override public void onPhoneGone() {
+                RuntimeLog.w("CTRL", "手机控制通道断开，停止解码");
                 state = "待连接"; label = "";
                 decoder.stop();
                 pushUi();
             }
         });
         control.start();
+        RuntimeLog.i("SVC", "控制端口 " + Protocol.CONTROL_PORT + " 已监听");
         video = new VideoServer(new VideoServer.Callback() {
             @Override public void onConnected() {
+                RuntimeLog.i("VIDEO", "手机视频通道已连接");
                 // Surface 可能比视频连接晚就绪；真正启动解码交给 tryStartDecoder
                 tryStartDecoder();
                 state = decoder.isRunning() ? "正在投屏" : "等待画面";
@@ -79,12 +86,16 @@ public class CastService extends Service {
             }
             @Override public void onFrame(Protocol.Frame f) { decoder.feed(f); }
             @Override public void onGone() {
+                RuntimeLog.w("VIDEO", "视频通道断开 (帧数=" + VideoServer.frameCount() + ")");
                 decoder.stop();
                 state = "已连接";
                 pushUi();
             }
         });
         video.start();
+        RuntimeLog.i("SVC", "视频端口 " + Protocol.VIDEO_PORT + " 已监听");
+        RuntimeLog.event("CFG", "本机 IP=" + Config.localIp(this) + " 候选=" + Config.localIps(this)
+                + " 配对码=" + RuntimeLog.redact(Config.pairCode(this)));
         main.postDelayed(watchdog, 3000);
         pushUi();
     }
@@ -114,6 +125,7 @@ public class CastService extends Service {
         try {
             JSONObject j = new JSONObject(line);
             String cmd = j.optString("cmd", "");
+            RuntimeLog.d("CMD", "收到 " + cmd + " | " + RuntimeLog.redact(line));
             switch (cmd) {
                 case "hello": {
                     String code = j.optString("code", "");
@@ -167,10 +179,19 @@ public class CastService extends Service {
                     pushUi();
                     return status();
                 }
+                case "get_logs": {
+                    // 一键回传：分块走控制 socket 的 JSON 行方向，不新开端口、不影响视频通道
+                    java.util.List<String> cs = RuntimeLog.chunks();
+                    boolean ok = control.sendLogs(cs);
+                    RuntimeLog.event("LOG", "收到 get_logs，回传 " + cs.size()
+                            + " 块 / " + RuntimeLog.lineCount() + " 行 / 发送=" + ok);
+                    return "{\"cmd\":\"status\",\"state\":\"" + state + "\"}";
+                }
                 case "ping": return "{\"cmd\":\"pong\"}";
                 default: return "{\"cmd\":\"error\",\"msg\":\"未知命令\"}";
             }
         } catch (Exception e) {
+            RuntimeLog.e("CMD", "命令解析/处理异常: " + android.util.Log.getStackTraceString(e));
             return "{\"cmd\":\"error\",\"msg\":\"JSON 解析失败\"}";
         }
     }
@@ -190,6 +211,7 @@ public class CastService extends Service {
     }
 
     private void pushUi() {
+        RuntimeLog.i("STATE", "状态=" + state + " 投屏内容=" + (label == null ? "" : label));
         main.post(() -> {
             Listener l = sListener;
             if (l != null) l.onState(state, label);
@@ -201,9 +223,11 @@ public class CastService extends Service {
         if (!decoder.isRunning() && surface != null && surface.isValid()
                 && vw > 0 && vh > 0)
             decoder.start(surface, vw, vh, audioWanted);
+            RuntimeLog.i("DECODER", "解码器启动 " + vw + "x" + vh + " audio=" + audioWanted);
     }
 
     public void setSurface(Surface s) {
+        RuntimeLog.i("SURFACE", "Surface 变为 " + (s == null ? "null" : "有效=" + s.isValid()));
         surface = s;
         if (s == null) {
             decoder.stop();
@@ -217,6 +241,7 @@ public class CastService extends Service {
 
     /** 电视遥控器也能让手机切换投屏的应用 */
     public boolean requestSwitch(String pkg, String label) {
+        RuntimeLog.event("REMOTE", "遥控器请求换台 " + pkg + " / " + label);
         try {
             return control.send(new JSONObject().put("cmd", "request_switch")
                     .put("pkg", pkg).put("label", label).toString());
@@ -225,6 +250,7 @@ public class CastService extends Service {
 
     /** 电视遥控器 -> 手机后台屏的定向按键（input -d N） */
     public boolean requestKey(int key) {
+        RuntimeLog.d("REMOTE", "遥控器按键转发 key=" + key);
         try {
             return control.send(new JSONObject().put("cmd", "request_key").put("key", key).toString());
         } catch (Exception e) { return false; }
@@ -235,10 +261,23 @@ public class CastService extends Service {
 
     public boolean requestStop() { return control.send("{\"cmd\":\"request_stop\"}"); }
 
+    /** 电视端一键：把本机详细日志分块推给已连接的手机。 */
+    public boolean pushLogsToPhone() {
+        if (control == null || !control.isConnected()) {
+            RuntimeLog.w("LOG", "一键回传失败：手机未连接（日志仍保存在本机）");
+            return false;
+        }
+        java.util.List<String> cs = RuntimeLog.chunks();
+        boolean ok = control.sendLogs(cs);
+        RuntimeLog.event("LOG", "遥控器一键回传 " + cs.size() + " 块 / 发送=" + ok);
+        return ok;
+    }
+
     @Override public int onStartCommand(Intent i, int flags, int startId) { return START_STICKY; }
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public void onDestroy() {
+        RuntimeLog.w("SVC", "前台服务 onDestroy");
         main.removeCallbacks(watchdog);
         sInstance = null;
         if (discovery != null) discovery.stop();

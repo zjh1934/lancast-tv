@@ -109,6 +109,7 @@ public class Decoder {
             }
             if (idx < 0) {
                 Log.w(TAG, "输入缓冲持续不可用，丢弃 1 帧 type=" + flags);
+                RuntimeLog.w("DECODER", "输入缓冲持续不可用，丢弃 1 帧 type=" + flags);
                 return;
             }
             ByteBuffer b = c.getInputBuffer(idx);
@@ -117,8 +118,10 @@ public class Decoder {
             int n = Math.min(len, b.capacity());
             b.put(d, 0, n);
             c.queueInputBuffer(idx, 0, n, 0, flags);
-        } catch (IllegalStateException ignored) {}
-          catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        } catch (IllegalStateException e) {
+            Log.w(TAG, "queue 输入缓冲失败 " + e);
+            RuntimeLog.w("DECODER", "queue 输入缓冲失败: " + e);
+        } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
 
     private void drainVideo() {

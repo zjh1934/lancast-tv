@@ -12,6 +12,8 @@ class VideoServer {
     }
 
     private final Callback cb;
+    private static volatile long sFrames;
+    public static long frameCount() { return sFrames; }
     private volatile boolean on;
     private ServerSocket server;
     private volatile Socket current;
@@ -25,7 +27,10 @@ class VideoServer {
             server = new ServerSocket();
             server.setReuseAddress(true);
             server.bind(new java.net.InetSocketAddress(Protocol.VIDEO_PORT));
-        } catch (Exception e) { return; }
+        } catch (Exception e) {
+            RuntimeLog.e("VIDEO", "视频端口绑定失败: " + e);
+            return;
+        }
         on = true;
         acceptThread = new Thread(() -> {
             while (on) {
@@ -41,8 +46,14 @@ class VideoServer {
                     while (on && (f = Protocol.readFrame(s.getInputStream())) != null) {
                         if (f.type == Protocol.T_EOS) break;
                         cb.onFrame(f);
+                        long n = ++sFrames;
+                        if (n == 1 || n % 200 == 0)
+                            RuntimeLog.i("VIDEO", "已接收 " + n + " 帧 (最新 type=" + f.type
+                                    + " len=" + (f.data == null ? 0 : f.data.length) + ")");
                     }
-                } catch (Exception ignored) {
+                    RuntimeLog.i("VIDEO", "视频流读结束 (共 " + sFrames + " 帧)");
+                } catch (Exception e) {
+                    RuntimeLog.w("VIDEO", "读帧异常/超时: " + e);
                 } finally {
                     closeCurrent();
                     cb.onGone();
