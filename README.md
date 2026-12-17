@@ -93,6 +93,15 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 
 控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
 
+## 1.8：连上就回传日志、按返回真的能退出
+
+第一份真机日志显示电视端日志一次都没回到手机（导出第二节为空），而且"按返回也退出不了"：BACK 被 `dispatchKeyEvent` 全吞，App 永远退不出去。
+
+- **自动回传**：控制通道 `hello` 配对成功后，电视端延迟 700ms 主动把本机日志分块推给手机（`onHelloOk` → `autoPushLogs`，每条控制连接只推一次）；手机端不必找按钮，也能被动开会话接收。`get_logs` 拉取、连按两次【信息】、诊断面板一键回传仍保留。
+- **返回键**：第一次 BACK 仍转发给手机后台屏并提示"2.5 秒内再按一次退出应用"；第二次先 `requestStop()` 再 `finish()`，退出动作真的发生。诊断面板新增「退出应用」项。
+- **异常进日志**：视频/音频解码器启动失败写完整错误栈；自动回传的块数与发送结果留痕。电视端"画面刚上屏就断了"的线索终于能回到开发者手里。
+- 配对码脱敏改成只按 `code=` / `"code":` 上下文掩码，不再误伤导出文件名与时间戳。
+
 ## 1.7：详细运行日志 + 一键回传手机
 
 这版专门方便找 bug，电视端自己就把运行过程记全：
@@ -130,7 +139,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.7 的 versionCode 已升到 8 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.8 的 versionCode 已升到 9 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |

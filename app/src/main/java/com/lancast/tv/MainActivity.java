@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback, CastService.Listener {
-    private static final String DEFAULT_HINT = "遥控器【菜单】键：查看网络诊断 · 连按两次【信息】键回传日志";
+    private static final String DEFAULT_HINT = "【菜单】诊断 · 连按两次【信息】回传日志 · 连按两次【返回】退出应用";
 
     private SurfaceView surfaceView;
     private TextView tvState, tvLabel, tvIp, tvCode, tvHint;
@@ -78,7 +78,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
             if (diagnosticMode) {
                 // 诊断面板最后一项 = 一键回传日志
                 String item = adapter.getItem(pos);
-                if (item != null && item.contains("一键回传")) oneKeyLogs();
+                if (item == null) return;
+                if (item.contains("一键回传")) oneKeyLogs();
+                else if (item.contains("退出应用")) {
+                    RuntimeLog.event("UI", "诊断面板选中 退出应用");
+                    finish();
+                }
                 return;
             }
             if (pos < recents.size()) {
@@ -253,14 +258,22 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         if (code == KeyEvent.KEYCODE_MENU) { togglePanel(); return; }
 
         if (code == KeyEvent.KEYCODE_BACK) {
+            // 1.8 实测：BACK 被 dispatchKeyEvent 全吞、App 永远退不出去。
+            // 第一次仍转发给手机后台屏（保留遥控语义）并给出"再按一次退出"的可见反馈，
+            // 第二次先请求停止投屏再 finish()，退出动作真的发生。
             long now = System.currentTimeMillis();
             if (now - lastBackMs < 2500) {
                 lastBackMs = 0;
-                setHint(s != null && s.requestStop() ? "已请求手机停止投屏" : "未连接手机 · 无需停止");
+                boolean stopped = s != null && s.requestStop();
+                RuntimeLog.event("UI", "连按两次返回，退出应用 stopped=" + stopped);
+                setHint(stopped ? "已停止投屏并退出应用" : "已退出应用");
+                finish();
             } else {
                 lastBackMs = now;
-                setHint(s != null && s.requestKey(KeyEvent.KEYCODE_BACK)
-                        ? "返回键已转发到手机" : "返回键已收到 · 2.5 秒内再按一次停止投屏");
+                boolean sent = s != null && s.requestKey(KeyEvent.KEYCODE_BACK);
+                setHint(phone ? (sent ? "返回已转发到手机 · 2.5 秒内再按一次退出应用"
+                                     : "转发失败 · 2.5 秒内再按一次退出应用")
+                              : "2.5 秒内再按一次【返回】退出应用");
             }
             return;
         }
@@ -300,6 +313,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         lines.add("前台服务：" + (s != null ? "运行中" : "未运行"));
         lines.add("日志：" + RuntimeLog.lineCount() + " 行 / 本机已落盘");
         lines.add("▶ 一键回传日志到手机（选中按确认；或连按两次【信息】键）");
+        lines.add("▶ 退出应用（选中按确认；或连按两次【返回】）");
         lines.add("【返回】或【菜单】收起面板");
         adapter.clear();
         adapter.addAll(lines);
@@ -309,7 +323,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         recentList.setVisibility(View.VISIBLE);
         recentList.requestFocus();
         recentList.setSelection(0);
-        setHint("网络诊断 · 方向键浏览，返回/菜单收起；最后一项可回传日志");
+        setHint("网络诊断 · 方向键浏览；可回传日志 / 退出应用 / 返回收起");
     }
 
     /** 电视端一键：把详细日志推给手机，屏幕上有明确反馈。 */

@@ -36,6 +36,8 @@ public class Decoder {
             video.start();
         } catch (Exception e) {
             Log.e(TAG, "视频解码器启动失败", e);
+            RuntimeLog.e("DECODER", "视频解码器启动失败 " + w + "x" + h + ": "
+                    + Log.getStackTraceString(e));
             video = null; running = false; return;
         }
         vDrain = new Thread(this::drainVideo, "lancast-vdec");
@@ -68,6 +70,7 @@ public class Decoder {
             aDrain.setDaemon(true); aDrain.start();
         } catch (Exception e) {
             Log.e(TAG, "音频解码器启动失败", e);
+            RuntimeLog.e("DECODER", "音频解码器启动失败: " + Log.getStackTraceString(e));
             audio = null;
         }
     }

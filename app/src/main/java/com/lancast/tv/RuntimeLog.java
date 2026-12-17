@@ -125,7 +125,11 @@ public final class RuntimeLog {
     /** 把形如 6 位配对码的数字掩码，IP/包名/端口/错误栈保留（排错需要）。 */
     public static String redact(String s) {
         if (s == null) return "";
-        return s.replaceAll("(?<![0-9])([0-9]{2})[0-9]{4}(?![0-9])", "$1****");
+        String out = s.replaceAll(
+                "(?i)(\\bcode\\b|配对码|配对)\\s*[=:：]\\s*\"?(\\d{2})\\d{4}",
+                "$1=$2****");
+        out = out.replaceAll("(?i)(\"code\"\\s*:\\s*\")(\\d{2})\\d{4}", "$1$2****");
+        return out;
     }
 
     private void writeRaw(String s) {
@@ -169,8 +173,7 @@ public final class RuntimeLog {
     /** 导出用：设备头 + 轮转文件(旧→新) + 内存里尚未落盘的尾部，去重由调用方容忍。 */
     public static synchronized String export() {
         StringBuilder s = new StringBuilder();
-        s.append(I.header == null ? "" : I.header);
-        s.append("--- 磁盘日志（旧→新）---\n");
+        s.append("--- 磁盘日志（旧→新；每个 === HEADER === 是一次应用进程启动）---\n");
         appendFile(s, I.prev);
         appendFile(s, I.main);
         return s.toString();

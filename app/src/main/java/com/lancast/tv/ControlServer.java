@@ -29,6 +29,8 @@ class ControlServer {
     interface Callback {
         String onCommand(String line);
         void onPhoneGone();
+        /** hello 配对成功后触发：电视端主动把本机日志推给手机，不必用户找按钮。 */
+        void onHelloOk();
     }
 
     private final Callback cb;
@@ -70,6 +72,8 @@ class ControlServer {
                         try {
                             String reply = cb.onCommand(line);
                             if (reply != null) send(reply);
+                            if (reply != null && reply.startsWith("{\"cmd\":\"status\"")
+                                    && line.contains("\"cmd\":\"hello\"")) cb.onHelloOk();
                         } catch (Exception e) {
                             Log.w(TAG, "命令处理异常", e);
                             RuntimeLog.e("CTRL", "命令处理异常: " + Log.getStackTraceString(e));

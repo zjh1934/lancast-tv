@@ -67,7 +67,9 @@ public class CastService extends Service {
         discovery.start();
         control = new ControlServer(new ControlServer.Callback() {
             @Override public String onCommand(String line) { return handle(line); }
+            @Override public void onHelloOk() { autoPushLogs(); }
             @Override public void onPhoneGone() {
+                autoLogSent = false;
                 RuntimeLog.w("CTRL", "手机控制通道断开，停止解码");
                 state = "待连接"; label = "";
                 decoder.stop();
@@ -260,6 +262,21 @@ public class CastService extends Service {
     public boolean hasPhone() { return control != null && control.isConnected(); }
 
     public boolean requestStop() { return control.send("{\"cmd\":\"request_stop\"}"); }
+
+    /** 1.8：控制通道一建立就自动回传一次，解决"回传也失败、传不回来"。 */
+    private volatile boolean autoLogSent;
+    private void autoPushLogs() {
+        if (autoLogSent) return;
+        autoLogSent = true;
+        RuntimeLog.event("LOG", "手机控制通道已建立，自动回传一次本机日志");
+        main.postDelayed(() -> {
+            if (control == null || !control.isConnected()) return;
+            java.util.List<String> cs = RuntimeLog.chunks();
+            boolean ok = control.sendLogs(cs);
+            RuntimeLog.event("LOG", "自动回传 " + cs.size() + " 块 / "
+                    + RuntimeLog.lineCount() + " 行 / 发送=" + ok);
+        }, 700);
+    }
 
     /** 电视端一键：把本机详细日志分块推给已连接的手机。 */
     public boolean pushLogsToPhone() {
