@@ -93,6 +93,18 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 
 控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
 
+## 1.5：控制协议与会话守护
+
+配合控制端 1.5，电视端不再是"收一行 JSON 就完事"：
+
+- `ControlServer` 首字节判别：`0x7B('{')` 走 JSON 行，其余按 `[u8 type][u16 大端长度][payload]` 读二进制控制消息，解码成等价 JSON 交给原有 `handle()` 派发（scrcpy `ControlMessageReader` + `Controller` 的分层）
+- `hello` 版本协商：手机声明 `v=2`，本端回 `status` 带 `v=2` / `bin=true`；老手机不带 `v` 时按 v1 继续用 JSON，**不会把已装的旧控制端踢掉**
+- 新增 `reset_video`（重置解码器重新起画）与 `key`（二进制反向通道转 `request_key` 给手机）
+- 会话守护：`T_HEARTBEAT` 更新 `idleMs`；`VideoServer` 读超时 15 秒触发 `onGone`；`CastService` 每 3 秒检查，超过 15 秒无帧把状态从「正在投屏」降为「等待画面」，不再黑屏挂着
+- 解码输入缓冲拿不到时有限重试 12 次，不静默丢帧
+
+控制端 `tests/gate.py` / `tests/chain_sim.py` 复刻了这套混合帧与版本协商，含 bad-PIN、TV-drop、Surface 延迟、权限被拒、降级参数五类边界用例。
+
 ## 还是装不上？按提示对号入座
 
 | 电视提示 / adb 错误 | 原因与处理 |
@@ -101,7 +113,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.4 的 versionCode 已升到 5 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.5 的 versionCode 已升到 6 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |

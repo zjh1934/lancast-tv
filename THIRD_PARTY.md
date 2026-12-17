@@ -34,4 +34,15 @@
 
 对应实现：`Config.localIps()` / `Config.networkInfo()`、`MainActivity.dispatchKeyEvent()`。
 
+**控制协议与会话守护（1.5 起）**
+
+| 来源 | 借鉴点 |
+|---|---|
+| scrcpy `DesktopConnection.java`（官方开发者文档） | 视频/音频/控制三类独立 socket，控制 socket 全双工 |
+| scrcpy `ControlMessageReader.java` / `app/src/control_msg.c` / `Controller.java` | 一字节 type + 大端定长字段 + 长度前缀；解码后按 type 派发；未知类型即协议错 |
+| scrcpy「面向开发者的文档」 | 内部协议随时可变、客户端必须版本匹配 → 本项目自定精简消息并做 `hello` 版本协商，不照抄线协议 |
+| Android Developers「擷取影片和音訊播放」 | MediaProjection 令牌撤销回调 → 会话守护与明确失败 |
+
+对应实现：`ControlMessage.java`、`ControlServer.readOne()`、`CastService.watchdog` / `reset_video`、`VideoServer` 读超时、`Decoder` 有限重试。
+
 电视端保持零第三方运行时依赖（老电视性能考虑），仅复用上述项目的协议、分层与布局设计。

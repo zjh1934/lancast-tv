@@ -50,6 +50,8 @@ public final class TvUi {
     public static void fit(Activity a, View card, View leftCol, View rightCol, ListView recent) {
         float scale = scaleOf(a);
         if (scale <= 0 || card.getWidth() <= 0) return;
+        DisplayMetrics dm = new DisplayMetrics();
+        a.getWindowManager().getDefaultDisplay().getMetrics(dm);
 
         int offX = Math.round((dm.widthPixels - BASE_W * scale) / 2f);
         int offY = Math.round((dm.heightPixels - BASE_H * scale) / 2f);

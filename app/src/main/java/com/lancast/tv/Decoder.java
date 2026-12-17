@@ -90,21 +90,35 @@ public class Decoder {
                 case Protocol.T_AUDIO_FRAME:
                     if (audio != null) queue(audio, f.data, f.data.length, 0);
                     break;
+                case Protocol.T_HEARTBEAT:
+                    lastVideoNs = System.nanoTime();
+                    break;
                 default: break;
             }
         }
     }
 
+    /** scrcpy 的 MediaCodec 输出/输入缓冲处理：拿不到输入缓冲时有限重试，不静默丢帧。 */
     private static void queue(MediaCodec c, byte[] d, int len, int flags) {
-        if (c == null) return;
+        if (c == null || d == null) return;
         try {
-            int idx = c.dequeueInputBuffer(2000);
-            if (idx < 0) return;
+            int idx = -1;
+            for (int i = 0; i < 12 && idx < 0; i++) {
+                idx = c.dequeueInputBuffer(200);
+                if (idx < 0) Thread.sleep(20);
+            }
+            if (idx < 0) {
+                Log.w(TAG, "输入缓冲持续不可用，丢弃 1 帧 type=" + flags);
+                return;
+            }
             ByteBuffer b = c.getInputBuffer(idx);
+            if (b == null) { c.releaseInputBuffer(idx); return; }
             b.clear();
-            b.put(d, 0, Math.min(len, b.capacity()));
-            c.queueInputBuffer(idx, 0, Math.min(len, b.capacity()), 0, flags);
+            int n = Math.min(len, b.capacity());
+            b.put(d, 0, n);
+            c.queueInputBuffer(idx, 0, n, 0, flags);
         } catch (IllegalStateException ignored) {}
+          catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }
 
     private void drainVideo() {

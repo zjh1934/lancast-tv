@@ -38,6 +38,16 @@ public class CastService extends Service {
     private volatile String label = "";
     private int vw = 1280, vh = 720;
     private boolean audioWanted = false;
+    private int peerVersion = 1;
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if ("正在投屏".equals(state) && decoder.idleMs() > 15000) {
+                state = "等待画面";
+                pushUi();
+            }
+            main.postDelayed(this, 3000);
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -75,6 +85,7 @@ public class CastService extends Service {
             }
         });
         video.start();
+        main.postDelayed(watchdog, 3000);
         pushUi();
     }
 
@@ -108,9 +119,23 @@ public class CastService extends Service {
                     String code = j.optString("code", "");
                     if (!Config.pairCode(this).equals(code))
                         return "{\"cmd\":\"error\",\"msg\":\"配对码不正确\",\"fatal\":true}";
+                    // 版本协商：手机声明 v=2 且本端支持时才启用二进制控制消息
+                    peerVersion = Math.min(j.optInt("v", 1), Protocol.VERSION);
                     state = "已连接";
                     pushUi();
                     return status();
+                }
+                case "reset_video": {
+                    // scrcpy Controller.TYPE_RESET_VIDEO：重置 surfaceCapture 后重新起画
+                    decoder.stop();
+                    tryStartDecoder();
+                    state = decoder.isRunning() ? "正在投屏" : "等待画面";
+                    pushUi();
+                    return status();
+                }
+                case "key": {
+                    // 二进制控制消息反向通道：转成 request_key 推给手机
+                    return requestKey(j.optInt("key", 0)) ? status() : "{\"cmd\":\"error\",\"msg\":\"未连接手机\"}";
                 }
                 case "start": {
                     vw = j.optInt("w", 1280);
@@ -154,7 +179,9 @@ public class CastService extends Service {
                     .put("label", label)
                     .put("tv", Config.deviceName(this))
                     .put("code", Config.pairCode(this))
-                    .put("port", Protocol.VIDEO_PORT).toString();
+                    .put("port", Protocol.VIDEO_PORT)
+                    .put("v", Protocol.VERSION)
+                    .put("bin", peerVersion >= 2).toString();
         } catch (Exception e) { return "{\"cmd\":\"status\"}"; }
     }
 
@@ -208,6 +235,7 @@ public class CastService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public void onDestroy() {
+        main.removeCallbacks(watchdog);
         sInstance = null;
         if (discovery != null) discovery.stop();
         if (control != null) control.stop();

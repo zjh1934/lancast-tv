@@ -33,6 +33,7 @@ class VideoServer {
                     Socket s = server.accept();
                     s.setTcpNoDelay(true);
                     s.setReceiveBufferSize(256 * 1024);
+                    s.setSoTimeout(15000); // 无帧 15s 即视为掉线，交给 onGone 清理
                     closeCurrent();
                     current = s;
                     cb.onConnected();
