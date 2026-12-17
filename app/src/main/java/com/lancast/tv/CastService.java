@@ -137,6 +137,10 @@ public class CastService extends Service {
                     // 二进制控制消息反向通道：转成 request_key 推给手机
                     return requestKey(j.optInt("key", 0)) ? status() : "{\"cmd\":\"error\",\"msg\":\"未连接手机\"}";
                 }
+                case "touch": {
+                    // 触摸注入在手机侧 shell 完成；电视端只回报状态，不误判为未知命令
+                    return status();
+                }
                 case "start": {
                     vw = j.optInt("w", 1280);
                     vh = j.optInt("h", 720);

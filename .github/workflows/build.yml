@@ -30,7 +30,17 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          ok=0
+          for try in 1 2 3; do
+            echo "== 编译尝试 $try =="
+            if ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log; then ok=1; break; fi
+            if ! grep -qE '429|Too Many Requests|Could not GET|Read timed out|Connection reset' build.log; then
+              echo "非网络限流错误，不重试"; break
+            fi
+            echo "命中仓库限流，退避后重试"
+            sleep $((try * 20))
+          done
+          [ "$ok" = "1" ] || exit 1
           ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: 兼容性重签（v1+v2+v3，覆盖老电视）
@@ -62,7 +72,7 @@ jobs:
           {
             echo "幻屏电视端 · 兼容性报告"
             echo "commit=$GITHUB_SHA"
-            echo "minSdk=21 targetSdk=35 versionCode=6 versionName=1.5"
+            echo "minSdk=21 targetSdk=35 versionCode=7 versionName=1.6"
             echo "待机面板=TvUi 运行时自适应：MDPI 960x540 逻辑基准 + 5% overscan 安全区 + TextPaint 二分单行适配"
             echo "本机IP=NetworkInterface 全枚举 + 放宽 site-local 限制 + WiFi 兜底零值不再返回"
             echo "遥控器=dispatchKeyEvent 统一拦截 + info_card 焦点 + 菜单诊断面板与按键反馈"

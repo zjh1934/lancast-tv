@@ -15,8 +15,8 @@
 |---|---|
 | applicationId | `com.lancast.tv` |
 | 签名 | 仓库内 `signing/lancast.jks`（debug / release 共用同一把） |
-| versionCode | 5 |
-| versionName | 1.4 |
+| versionCode | 7 |
+| versionName | 1.6 |
 | minSdk / targetSdk | 21（Android 5.0）/ 35 |
 
 包名和签名都写死在 `app/build.gradle`，CI 不生成随机 debug keystore，所以以后每次更新都是**直接覆盖安装**，不会「应用未安装 / 签名冲突 / 反复重装」。
@@ -93,6 +93,11 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 
 控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
 
+## 1.6：触摸控制消息与构建容错
+
+- 控制消息补齐 `TYPE_INJECT_TOUCH` / `TYPE_INJECT_KEYCODE` 的解码（`toJson`），电视端 `handle` 对 `touch` 只回报状态、不再判"未知命令"；触摸注入实际由手机侧 shell 常驻 Binder 完成（见控制端 README）
+- 编译阶段对 Maven Central 的 `429 Too Many Requests` 做 Gradle 内部退避（10 次）与 workflow 条件重试（仅命中限流才重试，真实编译错误不掩盖），避免"网络抖一下就要重推代码"
+
 ## 1.5：控制协议与会话守护
 
 配合控制端 1.5，电视端不再是"收一行 JSON 就完事"：
@@ -113,7 +118,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.5 的 versionCode 已升到 6 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.6 的 versionCode 已升到 7 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |
