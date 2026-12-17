@@ -1,352 +1,354 @@
 package com.lancast.tv;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.TextUtils;
-import android.util.TypedValue;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.ArrayAdapter;
-import android.widget.ListView;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.List;
+/** 电视端界面：待机时显示 IP 和配对码，投屏时全屏播放手机推来的画面。 */
+public class MainActivity extends Activity
+        implements ReceiverCore.Sink, SurfaceHolder.Callback, VideoPlayer.Listener {
 
-public class MainActivity extends Activity implements SurfaceHolder.Callback, CastService.Listener {
-    private static final String DEFAULT_HINT = "【菜单】诊断 · 连按两次【信息】回传日志 · 【返回】退出确认";
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private ReceiverCore core;
+    private VideoPlayer player;
 
-    private SurfaceView surfaceView;
-    private TextView tvState, tvLabel, tvIp, tvCode, tvHint;
-    private ListView recentList;
-    private ArrayAdapter<String> adapter;
-    private List<String[]> recents = new ArrayList<>();
-    private boolean diagnosticMode;
-    private View infoCard, colLeft, colRight;
-    private String lastIp, lastCode;
-    private long lastInfoMs;
-    private final Runnable hideCard = () -> infoCard.setVisibility(View.GONE);
-    private final Runnable resetHint = () -> {
-        tvHint.setText(DEFAULT_HINT);
-        infoCard.post(this::fitUi);
+    private FrameLayout root;
+    private SurfaceView sv;
+    private LinearLayout idle;
+    private TextView tvIp;
+    private TextView tvPin;
+    private TextView tvName;
+    private TextView osd;
+
+    private volatile boolean casting;
+    private boolean launchedByCast;
+    private int vw;
+    private int vh;
+
+    private final Runnable hideOsd = new Runnable() {
+        @Override
+        public void run() {
+            osd.setVisibility(View.GONE);
+        }
     };
 
-    @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        RuntimeLog.init(this);
-        RuntimeLog.i("UI", "MainActivity onCreate");
+    private final Runnable refreshIdle = new Runnable() {
+        @Override
+        public void run() {
+            updateIdle();
+            ui.postDelayed(this, 4000);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(R.layout.activity_main);
-        surfaceView = findViewById(R.id.surface);
-        surfaceView.getHolder().addCallback(this);
-        tvState = findViewById(R.id.tv_state);
-        tvLabel = findViewById(R.id.tv_label);
-        tvIp = findViewById(R.id.tv_ip);
-        tvCode = findViewById(R.id.tv_code);
-        tvHint = findViewById(R.id.tv_hint);
-        recentList = findViewById(R.id.recent);
-        infoCard = findViewById(R.id.info_card);
-        colLeft = findViewById(R.id.col_left);
-        colRight = findViewById(R.id.col_right);
-        // TV 上"无任何 View 获得焦点"会导致首次方向键无响应；SurfaceView 已声明不抢焦点
-        infoCard.requestFocus();
-
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1,
-                new ArrayList<String>()) {
-            @Override public View getView(int pos, View cv, ViewGroup parent) {
-                View v = super.getView(pos, cv, parent);
-                if (v instanceof TextView) {
-                    TextView t = (TextView) v;
-                    t.setTextSize(TypedValue.COMPLEX_UNIT_PX,
-                            TvUi.toPx(13, TvUi.scaleOf(MainActivity.this)));
-                    t.setTextColor(Color.parseColor("#E2E8F0"));
-                    t.setSingleLine(true);
-                    t.setEllipsize(TextUtils.TruncateAt.END);
-                }
-                return v;
+        buildUi();
+        core = ReceiverCore.get(this);
+        core.start();
+        player = new VideoPlayer(this);
+        launchedByCast = getIntent() != null && getIntent().getBooleanExtra("cast", false);
+        Intent si = new Intent(this, ReceiverService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(si);
+            } else {
+                startService(si);
             }
-        };
-        recentList.setAdapter(adapter);
-        recentList.setOnItemClickListener((p, v, pos, id) -> {
-            if (diagnosticMode) {
-                // 诊断面板最后一项 = 一键回传日志
-                String item = adapter.getItem(pos);
-                if (item == null) return;
-                if (item.contains("一键回传")) oneKeyLogs();
-                else if (item.contains("退出应用")) {
-                    RuntimeLog.event("UI", "诊断面板选中 退出应用");
-                    finish();
-                }
-                return;
-            }
-            if (pos < recents.size()) {
-                String[] item = recents.get(pos);
-                CastService s = CastService.get();
-                if (s != null) s.requestSwitch(item[0], item[1]);
-                hideRecent();
-                setHint("已请求手机切换到 · " + item[1]);
-            }
-        });
-        Intent i = new Intent(this, CastService.class);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-        refreshNetwork();
-        infoCard.post(this::fitUi);
+        } catch (Throwable ignored) {
+        }
     }
 
-    /** 运行时按 960×540 逻辑基准适配，避免 density 不自洽时大字折行/裁切。 */
-    private void fitUi() {
-        TvUi.fit(this, infoCard, colLeft, colRight, recentList);
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("cast", false)) {
+            launchedByCast = true;
+        }
     }
 
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+        updateIdle();
+        ui.removeCallbacks(refreshIdle);
+        ui.postDelayed(refreshIdle, 4000);
+        player.start();
+        if (sv.getHolder().getSurface() != null && sv.getHolder().getSurface().isValid()) {
+            player.setSurface(sv.getHolder().getSurface());
+        }
+        core.setSink(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(refreshIdle);
+        core.setSink(null);
+        player.stop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
-            infoCard.requestFocus();
-            infoCard.post(this::fitUi);
+            hideSystemUi();
         }
     }
 
-    private void refreshNetwork() {
-        String ip = Config.localIp(this), code = Config.pairCode(this);
-        boolean changed = !ip.equals(lastIp) || !code.equals(lastCode);
-        if (changed) {
-            lastIp = ip; lastCode = code;
-            tvIp.setText(ip);
-            tvCode.setText(code);
-            infoCard.post(this::fitUi);
-        }
-        tvIp.postDelayed(this::refreshNetwork, 5000);
-    }
+    // ---------------------------------------------------------------- UI
 
-    private void refreshRecent() {
-        recents = Config.recent(this);
-        ArrayList<String> names = new ArrayList<>();
-        for (String[] s : recents) names.add("切换到 · " + s[1]);
-        adapter.clear();
-        adapter.addAll(names);
-        adapter.notifyDataSetChanged();
-    }
+    private void buildUi() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
 
-    private void hideRecent() {
-        recentList.setVisibility(View.GONE);
-        // 面板是半透明的，收起后恢复右半屏 IP/配对码
-        colRight.setVisibility(View.VISIBLE);
-        infoCard.requestFocus();
-    }
+        sv = new SurfaceView(this);
+        sv.getHolder().addCallback(this);
+        root.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-    @Override protected void onResume() {
-        super.onResume();
-        CastService.setListener(this);
-        if (recentList.getVisibility() != View.VISIBLE) refreshRecent();
-    }
+        idle = new LinearLayout(this);
+        idle.setOrientation(LinearLayout.VERTICAL);
+        idle.setGravity(Gravity.CENTER);
+        idle.setBackgroundColor(0xFF0B1030);
+        idle.addView(text("后台投屏", 54, Color.WHITE, true));
+        idle.addView(text("电视端已就绪，请在手机 App 里选择本电视", 24, 0xFFB8C2FF, false));
+        tvIp = text("", 30, Color.WHITE, false);
+        idle.addView(tvIp);
+        tvPin = text("", 64, 0xFF7CF5C4, true);
+        idle.addView(tvPin);
+        tvName = text("", 22, 0xFF8892C8, false);
+        idle.addView(tvName);
+        root.addView(idle, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-    @Override protected void onPause() { super.onPause(); CastService.setListener(null); }
+        osd = text("", 26, Color.WHITE, false);
+        osd.setPadding(32, 18, 32, 18);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xAA000000);
+        g.setCornerRadius(16);
+        osd.setBackground(g);
+        osd.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        lp.setMargins(48, 0, 0, 48);
+        root.addView(osd, lp);
 
-    @Override public void onState(String state, String label) {
-        tvState.setText(state);
-        tvLabel.setText(label == null || label.isEmpty() ? "等待手机投屏" : "正在投屏：" + label);
-        if (recentList.getVisibility() != View.VISIBLE) refreshRecent();
-        infoCard.removeCallbacks(hideCard);
-        if ("正在投屏".equals(state)) {
-            // 画面起来后信息卡自动淡出，别挡住电视上正在播的内容
-            infoCard.setVisibility(View.VISIBLE);
-            infoCard.postDelayed(hideCard, 3500);
-        } else {
-            // 待机时 IP / 配对码一直显示，方便手机端手动填
-            infoCard.setVisibility(View.VISIBLE);
-        }
-    }
-
-    private void showInfoCard() {
-        infoCard.setVisibility(View.VISIBLE);
-        infoCard.post(this::fitUi);
-        infoCard.removeCallbacks(hideCard);
-        if ("正在投屏".equals(tvState.getText().toString()))
-            infoCard.postDelayed(hideCard, 3500);
-    }
-
-    private void setHint(String s) {
-        tvHint.setText(s);
-        tvHint.removeCallbacks(resetHint);
-        tvHint.postDelayed(resetHint, 5000);
-        infoCard.post(this::fitUi);
-    }
-
-    @Override public void surfaceCreated(SurfaceHolder h) {
-        CastService s = CastService.get();
-        if (s != null) s.setSurface(h.getSurface());
-    }
-    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {}
-    @Override public void surfaceDestroyed(SurfaceHolder h) {
-        CastService s = CastService.get();
-        if (s != null) s.setSurface(null);
-    }
-
-    // ---- 遥控器按键：统一走 dispatchKeyEvent ----
-    // onKeyDown 是事件处理链最后一环，PhoneWindow 可能先消费 MENU，焦点 View 也可能
-    // 先吃掉方向键；dispatchKeyEvent 是窗口分发入口，官方 Media3 TV 文档与 TV 按键
-    // 分发实践都推荐在这里统一拦截。见 THIRD_PARTY.md。
-    @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        int code = e.getKeyCode();
-        // 面板打开时方向/确认交给 ListView 自己滚动和选中，别在 Activity 层吞掉
-        if (recentList != null && recentList.getVisibility() == View.VISIBLE && isNavKey(code))
-            return super.dispatchKeyEvent(e);
-        if (!isHandledKey(code)) return super.dispatchKeyEvent(e);
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            RuntimeLog.d("KEY", "遥控器 down code=" + code + " 面板=" + recentList.getVisibility());
-            handleKey(code);
-        }
-        return true;
-    }
-
-    private static boolean isNavKey(int c) {
-        switch (c) {
-            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
-                return true;
-            default: return false;
-        }
-    }
-
-    private static boolean isHandledKey(int c) {
-        if (isNavKey(c)) return true;
-        switch (c) {
-            case KeyEvent.KEYCODE_MENU: case KeyEvent.KEYCODE_INFO:
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_MEDIA_NEXT:
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-            case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_VOLUME_DOWN:
-                return true;
-            default: return false;
-        }
-    }
-
-    private void handleKey(int code) {
-        showInfoCard();
-        final CastService s = CastService.get();
-        final boolean phone = s != null && s.hasPhone();
-
-        if (recentList.getVisibility() == View.VISIBLE) {
-            // 面板打开时，方向/确认已在 dispatchKeyEvent 交给 ListView
-            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU
-                    || code == KeyEvent.KEYCODE_INFO) {
-                hideRecent();
-                setHint("面板已收起 · 菜单键可再次打开");
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                fit();
             }
+        });
+        setContentView(root);
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        if (bold) {
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+        t.setPadding(0, 12, 0, 12);
+        return t;
+    }
+
+    private void hideSystemUi() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    private void updateIdle() {
+        String ip = NetUtil.localIp();
+        tvIp.setText(ip != null ? "本机地址  " + ip : "未连接到局域网，请检查电视网络");
+        tvPin.setText("配对码  " + core.getPin());
+        tvName.setText("设备名：" + core.getDeviceName());
+    }
+
+    private void showOsd(String s, long ms) {
+        osd.setText(s);
+        osd.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideOsd);
+        ui.postDelayed(hideOsd, ms);
+    }
+
+    /** 按视频宽高比把 SurfaceView 放到屏幕中间（黑边由背景填充）。 */
+    private void fit() {
+        int cw = root.getWidth();
+        int ch = root.getHeight();
+        if (cw <= 0 || ch <= 0 || vw <= 0 || vh <= 0) {
             return;
         }
+        float s = Math.min((float) cw / vw, (float) ch / vh);
+        int w = Math.round(vw * s);
+        int h = Math.round(vh * s);
+        ViewGroup.LayoutParams cur = sv.getLayoutParams();
+        if (cur != null && cur.width == w && cur.height == h) {
+            return;
+        }
+        sv.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+    }
 
-        if (code == KeyEvent.KEYCODE_INFO) {
-            long now = System.currentTimeMillis();
-            if (now - lastInfoMs < 2500) {
-                lastInfoMs = 0;
-                oneKeyLogs(); // 连按两次【信息】= 一键回传，不占用已有按键语义
-            } else {
-                lastInfoMs = now;
-                showDiagnostics();
+    // ------------------------------------------------------- 按键转发
+
+    private static boolean isSystemKey(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+            case KeyEvent.KEYCODE_HOME:
+            case KeyEvent.KEYCODE_POWER:
+            case KeyEvent.KEYCODE_TV_POWER:
+            case KeyEvent.KEYCODE_TV_INPUT:
+            case KeyEvent.KEYCODE_SETTINGS:
+            case KeyEvent.KEYCODE_APP_SWITCH:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (casting) {
+            int code = e.getKeyCode();
+            int action = e.getAction();
+            if (code == KeyEvent.KEYCODE_BACK) {
+                // 返回键：按一下 = 手机虚拟屏里"返回"；长按约 1 秒 = 结束投屏
+                if (action == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 12) {
+                    core.disconnectCurrent();
+                    return true;
+                }
+                if (e.getRepeatCount() > 0) {
+                    return true;
+                }
             }
-            return;
+            if (!isSystemKey(code)) {
+                if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
+                    core.sendKey(action == KeyEvent.ACTION_DOWN ? 0 : 1, code, e.getRepeatCount());
+                }
+                return true;
+            }
         }
-        if (code == KeyEvent.KEYCODE_MENU) { togglePanel(); return; }
-
-        if (code == KeyEvent.KEYCODE_BACK) {
-            // 对齐 Android TV「电视导览 / 返回按钮操作」与 TV 应用核对清单：
-            // BACK 行为必须一致可预测；退出用带 NO/YES 的确认对话框（D-pad 可达），
-            // 不用"连按两次"劫持系统返回语义——那是 1.8 的错解，用户仍退不出去。
-            RuntimeLog.event("UI", "BACK：弹出退出确认对话框");
-            new AlertDialog.Builder(this)
-                    .setTitle("退出后台投屏？")
-                    .setMessage("电视端将停止接收画面。手机端投屏也会一并停止。")
-                    .setNegativeButton("否", (d, w) -> setHint("已取消 · 继续等待投屏"))
-                    .setPositiveButton("是，退出", (d, w) -> {
-                        boolean stopped = s != null && s.requestStop();
-                        RuntimeLog.event("UI", "确认退出 stopped=" + stopped);
-                        finish();
-                    })
-                    .show();
-            return;
-        }
-
-        // 没连手机时，确认键打开诊断面板，按键立刻有可见作用
-        if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && !phone) {
-            showDiagnostics();
-            return;
-        }
-
-        boolean sent = s != null && s.requestKey(code);
-        if (phone) setHint(sent ? "已转发到手机：" + keyName(code) : "转发失败 · 检查控制通道");
-        else setHint("遥控器正常 · " + keyName(code) + " 已收到，等待手机连接");
+        return super.dispatchKeyEvent(e);
     }
 
-    private void togglePanel() {
-        refreshRecent();
-        if (recents.isEmpty()) showDiagnostics(); else showRecent();
+    // ------------------------------------------------------ Surface
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        player.setSurface(holder.getSurface());
     }
 
-    private void showRecent() {
-        diagnosticMode = false;
-        refreshRecent();
-        colRight.setVisibility(View.INVISIBLE);
-        recentList.setVisibility(View.VISIBLE);
-        recentList.requestFocus();
-        recentList.setSelection(0);
-        setHint("最近投屏 · 方向键选择，确认切换，返回收起");
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
     }
 
-    /** 纯本地诊断面板：IP 拿不到时也能用遥控器查到原因，不依赖手机连接。 */
-    private void showDiagnostics() {
-        diagnosticMode = true;
-        ArrayList<String> lines = new ArrayList<>(Config.networkInfo(this));
-        CastService s = CastService.get();
-        lines.add("手机连接：" + (s != null && s.hasPhone() ? "已连接" : "未连接"));
-        lines.add("前台服务：" + (s != null ? "运行中" : "未运行"));
-        lines.add("日志：" + RuntimeLog.lineCount() + " 行 / 本机已落盘");
-        lines.add("▶ 一键回传日志到手机（选中按确认；或连按两次【信息】键）");
-        lines.add("▶ 退出应用（选中按确认；或按【返回】在确认框选「是，退出」）");
-        lines.add("【返回】或【菜单】收起面板");
-        adapter.clear();
-        adapter.addAll(lines);
-        adapter.notifyDataSetChanged();
-        // 半透明面板下方若还显示右半屏文字会叠字，诊断里已含 IP 与配对码
-        colRight.setVisibility(View.INVISIBLE);
-        recentList.setVisibility(View.VISIBLE);
-        recentList.requestFocus();
-        recentList.setSelection(0);
-        setHint("网络诊断 · 方向键浏览；可回传日志 / 退出应用 / 返回收起");
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        player.setSurface(null);
     }
 
-    /** 电视端一键：把详细日志推给手机，屏幕上有明确反馈。 */
-    private void oneKeyLogs() {
-        CastService sv = CastService.get();
-        boolean ok = sv != null && sv.pushLogsToPhone();
-        setHint(ok ? "日志已回传到手机 · 在手机端【设置→日志与诊断】导出"
-                : "回传失败：手机未连接 · 日志已保存在电视本机");
-        RuntimeLog.event("UI", "一键回传触发，结果=" + ok);
+    @Override
+    public void onNeedKeyframe() {
+        core.requestKeyframe();
     }
 
-    private static String keyName(int c) {
-        switch (c) {
-            case KeyEvent.KEYCODE_DPAD_UP: return "方向键 ↑";
-            case KeyEvent.KEYCODE_DPAD_DOWN: return "方向键 ↓";
-            case KeyEvent.KEYCODE_DPAD_LEFT: return "方向键 ←";
-            case KeyEvent.KEYCODE_DPAD_RIGHT: return "方向键 →";
-            case KeyEvent.KEYCODE_DPAD_CENTER: return "确认";
-            case KeyEvent.KEYCODE_ENTER: return "确认";
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return "播放/暂停";
-            case KeyEvent.KEYCODE_MEDIA_NEXT: return "下一个";
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: return "上一个";
-            case KeyEvent.KEYCODE_VOLUME_UP: return "音量 +";
-            case KeyEvent.KEYCODE_VOLUME_DOWN: return "音量 -";
-            default: return "按键 " + c;
-        }
+    @Override
+    public void onError(final String msg) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                showOsd(msg, 8000);
+            }
+        });
+    }
+
+    // ------------------------------------------------- ReceiverCore.Sink
+
+    @Override
+    public void onConnected(final String phoneName) {
+        casting = true;
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                idle.setVisibility(View.GONE);
+                showOsd("已连接：" + phoneName + "，正在启动投屏…", 6000);
+            }
+        });
+    }
+
+    @Override
+    public void onSession(final int w, final int h) {
+        player.onSession(w, h);
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                vw = w;
+                vh = h;
+                fit();
+            }
+        });
+    }
+
+    @Override
+    public void onConfig(byte[] cfg) {
+        player.onConfig(cfg);
+    }
+
+    @Override
+    public void onFrame(boolean key, long pts, byte[] buf, int off, int len) {
+        player.onFrame(key, pts, buf, off, len);
+    }
+
+    @Override
+    public void onTitle(final String title) {
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                showOsd("正在投屏：" + title, 3500);
+            }
+        });
+    }
+
+    @Override
+    public void onStop() {
+        casting = false;
+        ui.post(new Runnable() {
+            @Override
+            public void run() {
+                idle.setVisibility(View.VISIBLE);
+                osd.setVisibility(View.GONE);
+                updateIdle();
+                if (launchedByCast) {
+                    launchedByCast = false;
+                    moveTaskToBack(true); // 投屏结束，自动退回之前的界面
+                }
+            }
+        });
     }
 }

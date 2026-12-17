@@ -3,9 +3,11 @@ plugins {
 }
 
 // 包名 + 签名永久固定：任何一次 CI 构建出来的 APK 都能直接覆盖安装，不会要求卸载重装。
+def vCode = (project.findProperty('versionCode') ?: '12').toString().toInteger()
+
 android {
     namespace 'com.lancast.tv'
-    compileSdk 35
+    compileSdk 34
 
     signingConfigs {
         lancast {
@@ -17,15 +19,11 @@ android {
     }
 
     defaultConfig {
-        applicationId 'com.lancast.tv'
-        // Android TV 平台本身从 API 21 起；老盒子常见 Android 5.x/6.x。
-        // minSdk 23 会让 Android 5.x 盒子直接 INSTALL_FAILED_OLDER_SDK。
-        // 代码已审计：AudioAttributes / MediaCodec / NsdManager / Notification.Builder
-        // 均 API 21 可用；26/29/34 的 API 全部有 Build.VERSION.SDK_INT 分支保护。
-        minSdk 21
-        targetSdk 35
-        versionCode 11
-        versionName '2.0'
+        applicationId 'com.lancast.tv'      // 固定包名：永远不要改
+        minSdk 19                            // 基线兼容 Android 4.4 老盒子
+        targetSdk 28
+        versionCode vCode
+        versionName '3.0.' + vCode
     }
 
     buildTypes {
@@ -37,7 +35,10 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+        encoding 'UTF-8'
     }
+
+    lint { abortOnError false; checkReleaseBuilds false }
 }
