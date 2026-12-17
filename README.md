@@ -93,6 +93,13 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 
 控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
 
+## 1.9：按官方 TV 规范改返回，解码异常自动恢复
+
+- **返回键**：查 Android TV「电视导览 / 返回按钮操作」与「TV 应用核对清单」后，确认 1.8 的"连按两次返回退出"违反"BACK 行为一致可预测"，且官方示例就是 NO/YES 退出确认框。改成单次 BACK 弹「退出幻屏？」，D-pad 选「是，退出」→ 先 `requestStop()` 再 `finish()`；诊断面板的退出项保留。
+- **双向自动恢复**：对齐 scrcpy `Controller.TYPE_RESET_VIDEO`。解码器启动失败或异常时，通过构造回调主动发 `reset_video` 请手机端只重建视频 socket；收到手机端 `reset_decoder` 则 `decoder.stop() + tryStartDecoder()`。全程不需要用户操作。
+- **协议错分类**：未知命令、超长控制消息、未知二进制类型都记 `PROTO` 错误（对齐 `ControlProtocolException`），不再静默吞掉继续跑。
+- 沙盒里用真实 API 37 framework 真编译全部 13 个源文件通过。
+
 ## 1.8：连上就回传日志、按返回真的能退出
 
 第一份真机日志显示电视端日志一次都没回到手机（导出第二节为空），而且"按返回也退出不了"：BACK 被 `dispatchKeyEvent` 全吞，App 永远退不出去。

@@ -110,8 +110,8 @@ class ControlServer {
         if (h1 < 0 || h2 < 0) return null;
         int len = (h1 << 8) | h2;
         if (len > 4096) {
-            RuntimeLog.w("CTRL", "控制消息超长 " + len + "，丢弃本条");
-            throw new Exception("控制消息超长 " + len);
+            RuntimeLog.e("PROTO", "控制消息超长 " + len + "（协议错，断开本条连接）");
+            throw new Exception("控制协议错：消息超长 " + len);
         }
         byte[] data = new byte[len];
         int done = 0;
@@ -122,7 +122,8 @@ class ControlServer {
         }
         String json = ControlMessage.toJson((byte) first, data);
         if (json.startsWith("{\"cmd\":\"error\""))
-            RuntimeLog.w("CTRL", "未知二进制控制消息 type=" + first + " len=" + len);
+            RuntimeLog.e("PROTO", "未知二进制控制消息 type=" + first + " len=" + len
+                    + "（对齐 scrcpy ControlProtocolException：未知类型即协议错）");
         return json;
     }
 

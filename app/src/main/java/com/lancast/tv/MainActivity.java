@@ -1,6 +1,7 @@
 package com.lancast.tv;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
@@ -21,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback, CastService.Listener {
-    private static final String DEFAULT_HINT = "【菜单】诊断 · 连按两次【信息】回传日志 · 连按两次【返回】退出应用";
+    private static final String DEFAULT_HINT = "【菜单】诊断 · 连按两次【信息】回传日志 · 【返回】退出确认";
 
     private SurfaceView surfaceView;
     private TextView tvState, tvLabel, tvIp, tvCode, tvHint;
@@ -31,7 +32,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private boolean diagnosticMode;
     private View infoCard, colLeft, colRight;
     private String lastIp, lastCode;
-    private long lastBackMs, lastInfoMs;
+    private long lastInfoMs;
     private final Runnable hideCard = () -> infoCard.setVisibility(View.GONE);
     private final Runnable resetHint = () -> {
         tvHint.setText(DEFAULT_HINT);
@@ -258,23 +259,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         if (code == KeyEvent.KEYCODE_MENU) { togglePanel(); return; }
 
         if (code == KeyEvent.KEYCODE_BACK) {
-            // 1.8 实测：BACK 被 dispatchKeyEvent 全吞、App 永远退不出去。
-            // 第一次仍转发给手机后台屏（保留遥控语义）并给出"再按一次退出"的可见反馈，
-            // 第二次先请求停止投屏再 finish()，退出动作真的发生。
-            long now = System.currentTimeMillis();
-            if (now - lastBackMs < 2500) {
-                lastBackMs = 0;
-                boolean stopped = s != null && s.requestStop();
-                RuntimeLog.event("UI", "连按两次返回，退出应用 stopped=" + stopped);
-                setHint(stopped ? "已停止投屏并退出应用" : "已退出应用");
-                finish();
-            } else {
-                lastBackMs = now;
-                boolean sent = s != null && s.requestKey(KeyEvent.KEYCODE_BACK);
-                setHint(phone ? (sent ? "返回已转发到手机 · 2.5 秒内再按一次退出应用"
-                                     : "转发失败 · 2.5 秒内再按一次退出应用")
-                              : "2.5 秒内再按一次【返回】退出应用");
-            }
+            // 对齐 Android TV「电视导览 / 返回按钮操作」与 TV 应用核对清单：
+            // BACK 行为必须一致可预测；退出用带 NO/YES 的确认对话框（D-pad 可达），
+            // 不用"连按两次"劫持系统返回语义——那是 1.8 的错解，用户仍退不出去。
+            RuntimeLog.event("UI", "BACK：弹出退出确认对话框");
+            new AlertDialog.Builder(this)
+                    .setTitle("退出幻屏？")
+                    .setMessage("电视端将停止接收画面。手机端投屏也会一并停止。")
+                    .setNegativeButton("否", (d, w) -> setHint("已取消 · 继续等待投屏"))
+                    .setPositiveButton("是，退出", (d, w) -> {
+                        boolean stopped = s != null && s.requestStop();
+                        RuntimeLog.event("UI", "确认退出 stopped=" + stopped);
+                        finish();
+                    })
+                    .show();
             return;
         }
 
@@ -313,7 +311,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         lines.add("前台服务：" + (s != null ? "运行中" : "未运行"));
         lines.add("日志：" + RuntimeLog.lineCount() + " 行 / 本机已落盘");
         lines.add("▶ 一键回传日志到手机（选中按确认；或连按两次【信息】键）");
-        lines.add("▶ 退出应用（选中按确认；或连按两次【返回】）");
+        lines.add("▶ 退出应用（选中按确认；或按【返回】在确认框选「是，退出」）");
         lines.add("【返回】或【菜单】收起面板");
         adapter.clear();
         adapter.addAll(lines);

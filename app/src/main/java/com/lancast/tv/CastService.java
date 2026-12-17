@@ -62,7 +62,11 @@ public class CastService extends Service {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(1, n);
 
-        decoder = new Decoder();
+        decoder = new Decoder(() -> {
+            // 解码器起不来/异常 → 请手机端只重建视频 socket（编码器与共享授权都保留）
+            RuntimeLog.event("RECOVER", "解码器异常，主动请求手机端 reset_video");
+            if (control != null) control.send("{\"cmd\":\"reset_video\"}");
+        });
         discovery = new Discovery(this);
         discovery.start();
         control = new ControlServer(new ControlServer.Callback() {
@@ -139,8 +143,12 @@ public class CastService extends Service {
                     pushUi();
                     return status();
                 }
-                case "reset_video": {
-                    // scrcpy Controller.TYPE_RESET_VIDEO：重置 surfaceCapture 后重新起画
+                case "reset_video":
+                case "reset_decoder": {
+                    // scrcpy Controller.TYPE_RESET_VIDEO：重置 surfaceCapture 后重新起画。
+                    // 手机端写帧失败时发 reset_decoder 请本端复位解码器；本端解码异常则回发
+                    // reset_video 请手机重建视频通道，双向都不需要用户操作。
+                    RuntimeLog.event("RECOVER", "收到 " + cmd + "，复位解码器");
                     decoder.stop();
                     tryStartDecoder();
                     state = decoder.isRunning() ? "正在投屏" : "等待画面";
@@ -190,7 +198,10 @@ public class CastService extends Service {
                     return "{\"cmd\":\"status\",\"state\":\"" + state + "\"}";
                 }
                 case "ping": return "{\"cmd\":\"pong\"}";
-                default: return "{\"cmd\":\"error\",\"msg\":\"未知命令\"}";
+                default:
+                    // 对齐 scrcpy ControlProtocolException：未知命令是协议错，单独分类留痕
+                    RuntimeLog.e("PROTO", "未知命令 cmd=" + RuntimeLog.redact(cmd));
+                    return "{\"cmd\":\"error\",\"msg\":\"未知命令\",\"protocol\":true}";
             }
         } catch (Exception e) {
             RuntimeLog.e("CMD", "命令解析/处理异常: " + android.util.Log.getStackTraceString(e));

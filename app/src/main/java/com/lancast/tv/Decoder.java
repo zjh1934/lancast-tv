@@ -22,6 +22,12 @@ public class Decoder {
     private volatile boolean running;
     private Thread vDrain, aDrain;
     private volatile long lastVideoNs;
+    private final Runnable onFatal;
+
+    public Decoder() { this(null); }
+    public Decoder(Runnable onFatal) { this.onFatal = onFatal; }
+
+    private void fatal() { if (onFatal != null) try { onFatal.run(); } catch (Exception ignored) {} }
 
     public synchronized void start(Surface s, int w, int h, boolean withAudio) {
         stop();
@@ -38,7 +44,7 @@ public class Decoder {
             Log.e(TAG, "视频解码器启动失败", e);
             RuntimeLog.e("DECODER", "视频解码器启动失败 " + w + "x" + h + ": "
                     + Log.getStackTraceString(e));
-            video = null; running = false; return;
+            video = null; running = false; fatal(); return;
         }
         vDrain = new Thread(this::drainVideo, "lancast-vdec");
         vDrain.setDaemon(true); vDrain.start();
@@ -71,7 +77,7 @@ public class Decoder {
         } catch (Exception e) {
             Log.e(TAG, "音频解码器启动失败", e);
             RuntimeLog.e("DECODER", "音频解码器启动失败: " + Log.getStackTraceString(e));
-            audio = null;
+            audio = null; fatal();
         }
     }
 
