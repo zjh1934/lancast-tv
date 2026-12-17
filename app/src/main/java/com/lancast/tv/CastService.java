@@ -62,9 +62,9 @@ public class CastService extends Service {
         control.start();
         video = new VideoServer(new VideoServer.Callback() {
             @Override public void onConnected() {
-                if (!decoder.isRunning() && surface != null)
-                    decoder.start(surface, vw, vh, audioWanted);
-                state = "正在投屏";
+                // Surface 可能比视频连接晚就绪；真正启动解码交给 tryStartDecoder
+                tryStartDecoder();
+                state = decoder.isRunning() ? "正在投屏" : "等待画面";
                 pushUi();
             }
             @Override public void onFrame(Protocol.Frame f) { decoder.feed(f); }
@@ -118,11 +118,11 @@ public class CastService extends Service {
                     audioWanted = j.optBoolean("audio", false);
                     label = j.optString("label", "");
                     Config.pushRecent(this, j.optString("pkg", ""), label);
-                    decoder.start(surface, vw, vh, audioWanted);
+                    // 1.4：不再因为 Surface 这一帧还没就绪就返回 error 掐断整条链路。
+                    // 先回 ready 让手机把码流发过来，解码器由 onConnected / setSurface 启动。
+                    tryStartDecoder();
                     state = decoder.isRunning() ? "正在投屏" : "等待画面";
                     pushUi();
-                    if (!decoder.isRunning())
-                        return "{\"cmd\":\"error\",\"msg\":\"电视解码器未就绪\"}";
                     return "{\"cmd\":\"ready\",\"port\":" + Protocol.VIDEO_PORT + "}";
                 }
                 case "switch": {
@@ -165,12 +165,21 @@ public class CastService extends Service {
         });
     }
 
+    /** Surface 与视频连接谁先谁后都不影响：条件齐了就启动解码。 */
+    private void tryStartDecoder() {
+        if (!decoder.isRunning() && surface != null && surface.isValid()
+                && vw > 0 && vh > 0)
+            decoder.start(surface, vw, vh, audioWanted);
+    }
+
     public void setSurface(Surface s) {
         surface = s;
         if (s == null) {
             decoder.stop();
-        } else if (!decoder.isRunning() && "正在投屏".equals(state)) {
-            decoder.start(s, vw, vh, audioWanted);
+            if ("正在投屏".equals(state)) state = "等待画面";
+        } else if ("正在投屏".equals(state) || "等待画面".equals(state)) {
+            tryStartDecoder();
+            state = decoder.isRunning() ? "正在投屏" : "等待画面";
         }
         pushUi();
     }

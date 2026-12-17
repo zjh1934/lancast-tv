@@ -15,8 +15,8 @@
 |---|---|
 | applicationId | `com.lancast.tv` |
 | 签名 | 仓库内 `signing/lancast.jks`（debug / release 共用同一把） |
-| versionCode | 4 |
-| versionName | 1.3 |
+| versionCode | 5 |
+| versionName | 1.4 |
 | minSdk / targetSdk | 21（Android 5.0）/ 35 |
 
 包名和签名都写死在 `app/build.gradle`，CI 不生成随机 debug keystore，所以以后每次更新都是**直接覆盖安装**，不会「应用未安装 / 签名冲突 / 反复重装」。
@@ -83,6 +83,16 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | 方向键 / 媒体键 / 音量 | 屏上显示"已收到，等待手机连接" | 转发给手机后台屏 |
 | 返回 | 首次提示、2.5 秒内再按提示"无需停止" | 首次转发、双击请求停止投屏 |
 
+## 1.4：投屏链路不再被解码时序掐断
+
+配合控制端 1.4 的链路修正：旧版 `start` 命令在 `SurfaceView` 的 Surface 尚未有效时，直接回 `error 电视解码器未就绪`，手机端收到就整体放弃，用户表现为"点开始投屏没反应"。1.4 改为：
+
+- `start` 先返回 `ready` 并把 `w/h/audio` 记下，让手机把码流发过来；
+- 解码器由 `tryStartDecoder()` 在「Surface 有效 + 视频连接已建立」时启动，`VideoServer.onConnected()` 与 `CastService.setSurface()` 谁先谁后都不影响；
+- 状态区分「正在投屏 / 等待画面」，面板上能看到当前阶段。
+
+控制端默认走 Android 14+ 官方「共享某个应用」（免 Shizuku，手机前台照常用别的软件），可选 Shizuku 可信虚拟屏方式。详见[控制端 README](https://github.com/zjh1934/lancast-phone)。
+
 ## 还是装不上？按提示对号入座
 
 | 电视提示 / adb 错误 | 原因与处理 |
@@ -91,7 +101,7 @@ CI 每次构建生成 `compat-report.txt`（`aapt2 dump badging` 的 minSdk/特�
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES` / "解析包错误" | 签名方案或下载损坏；1.1 已三签，重下一次并核对 Release 说明里的 SHA-256 |
 | `INSTALL_PARSE_FAILED_*` / 下载文件大小不对 | 下载被截断；核对 Release 说明里的文件大小与 SHA-256 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "签名不一致" | 之前装过别的签名的同名包，先卸载旧版 |
-| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.3 的 versionCode 已升到 4 |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | 已装版本更新，1.4 的 versionCode 已升到 5 |
 | `INSTALL_FAILED_NO_MATCHING_ABIS` | 本 APK 纯 Java 无 so，理论上不该出现；出现则是设备系统异常 |
 | `INSTALL_FAILED_INSUFFICIENT_STORAGE` | 盒子空间太小，安装需约 2–3 倍 APK 空间 |
 | 装上后桌面找不到图标 | 需支持 `LEANBACK_LAUNCHER` 的启动器；本包已声明，用电视的应用抽屉/当贝市场打开 |
